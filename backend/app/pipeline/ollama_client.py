@@ -1,0 +1,255 @@
+"""Ollama structured-output client for email triage and 6-hour executive digests."""
+
+from __future__ import annotations
+
+import logging
+import re
+from typing import Any, Literal
+
+import httpx
+import ollama
+from pydantic import BaseModel, Field
+
+from app.ingestor.base import RawEmail
+from app.pipeline.rules_filter import Stage1Result
+
+logger = logging.getLogger(__name__)
+
+ImportanceTier = Literal["CRITICAL", "IMPORTANT", "AI_SIGNAL", "NOT_IMPORTANT"]
+EmailCategory = Literal[
+    "direct_human",
+    "eng_ops_alert",
+    "github_pr_ci",
+    "ai_research_signal",
+    "career_recruiting",
+    "finance_account",
+    "promo_cold_outreach",
+    "other",
+]
+
+
+class ActionItem(BaseModel):
+    """Concrete action extracted from an email."""
+
+    task: str = Field(..., description="Short actionable task for the recipient.")
+    deadline: str | None = Field(default=None, description="Deadline text if mentioned, else null.")
+
+
+class TriageResult(BaseModel):
+    """Structured triage output enforced via Ollama JSON schema."""
+
+    importance_tier: ImportanceTier
+    importance_score: int = Field(..., ge=0, le=100)
+    category: EmailCategory
+    tldr: str = Field(..., description="1-2 crisp sentences summarizing the email.")
+    action_items: list[ActionItem] = Field(default_factory=list)
+    reason: str = Field(..., description="1-sentence justification for the assigned tier.")
+    should_save: bool = Field(
+        ...,
+        description="True if important, actionable, or worth keeping in the Saved Vault.",
+    )
+
+
+class DigestSummary(BaseModel):
+    """Structured 6-hour executive briefing."""
+
+    executive_summary: str = Field(
+        ...,
+        description="Concise 3-5 sentence briefing of what matters in this 6-hour window.",
+    )
+    highlights: list[str] = Field(
+        default_factory=list,
+        description="Up to 5 short bullet highlights ordered by urgency.",
+    )
+
+
+TRIAGE_SYSTEM_PROMPT = """You are an AI Email Triage Assistant built specifically for an AI Engineer.
+Your job is to classify each email accurately into one of four tiers and summarize it crisply:
+- CRITICAL (85-100): Urgent action required soon (prod incidents, GPU/API quota or billing failures, security alerts, interview scheduling, strict deadlines, urgent direct human requests).
+- IMPORTANT (60-84): Worth reading and saving (GitHub PR reviews/CI failures, engineering discussions, direct colleague emails, invoices/receipts, account notices).
+- AI_SIGNAL (40-59): High-signal AI engineering reading (arXiv digests, Hugging Face releases, TLDR AI, The Batch, Latent Space, model/benchmark updates). Keep in AI_SIGNAL so it is curated cleanly.
+- NOT_IMPORTANT (0-39): Marketing promos, cold sales outreach, generic newsletters, social media notifications.
+
+Always return valid JSON matching the schema. Keep `tldr` factual and concise (max 2 sentences).
+Set `should_save=true` for CRITICAL, IMPORTANT, or any email with concrete action items/deadlines."""
+
+
+DIGEST_SYSTEM_PROMPT = """You are an executive assistant for an AI Engineer.
+Synthesize the provided 6-hour batch of triaged emails into a crisp, scannable briefing.
+Lead with urgent action items and production/engineering risks, followed by key human/career updates, and briefly note AI research signals."""
+
+
+def _strip_think_tags(content: str) -> str:
+    """Remove optional <think>...</think> reasoning blocks if a model emits them."""
+    cleaned = re.sub(r"<think>.*?</think>", "", content, flags=re.DOTALL).strip()
+    if cleaned.startswith("```"):
+        cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", cleaned, flags=re.DOTALL).strip()
+    return cleaned
+
+
+class OllamaPipelineClient:
+    """Wrapper around Ollama AsyncClient with JSON schema enforcement and health checks."""
+
+    def __init__(
+        self,
+        *,
+        base_url: str,
+        model: str,
+        num_ctx: int = 4096,
+        temperature: float = 0.1,
+    ) -> None:
+        self.base_url = base_url.rstrip("/")
+        self.model = model
+        self.num_ctx = num_ctx
+        self.temperature = temperature
+        self._client = ollama.AsyncClient(host=self.base_url)
+
+    async def check_health(self) -> dict[str, Any]:
+        """Check whether Ollama is reachable and if the configured model is available."""
+        try:
+            async with httpx.AsyncClient(timeout=3.0) as http:
+                resp = await http.get(f"{self.base_url}/api/tags")
+                resp.raise_for_status()
+                payload = resp.json()
+            models = [m.get("name", "") for m in payload.get("models", [])]
+            target_base = self.model.split(":")[0]
+            model_available = any(
+                m == self.model or m.startswith(f"{self.model}-") or m.split(":")[0] == target_base
+                for m in models
+            )
+            return {
+                "reachable": True,
+                "active_model": self.model,
+                "model_available": model_available,
+                "installed_models": models,
+            }
+        except Exception as exc:
+            return {
+                "reachable": False,
+                "active_model": self.model,
+                "model_available": False,
+                "installed_models": [],
+                "error": str(exc),
+            }
+
+    async def _chat_structured(
+        self,
+        *,
+        system_prompt: str,
+        user_prompt: str,
+        schema: dict[str, Any],
+    ) -> str:
+        messages = [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": user_prompt},
+        ]
+        options = {"num_ctx": self.num_ctx, "temperature": self.temperature}
+        try:
+            response = await self._client.chat(
+                model=self.model,
+                messages=messages,
+                format=schema,
+                options=options,
+                think=False,
+            )
+        except TypeError:
+            # Older ollama python packages may not accept `think=`
+            response = await self._client.chat(
+                model=self.model,
+                messages=messages,
+                format=schema,
+                options=options,
+            )
+        except ollama.ResponseError as exc:
+            # Some models reject `think=False`; retry once without it
+            if "think" in str(exc).lower():
+                response = await self._client.chat(
+                    model=self.model,
+                    messages=messages,
+                    format=schema,
+                    options=options,
+                )
+            else:
+                raise
+        return _strip_think_tags(response["message"]["content"])
+
+    async def triage_email(
+        self,
+        email: RawEmail,
+        stage1: Stage1Result,
+        feedback_examples: list[dict[str, Any]] | None = None,
+    ) -> TriageResult:
+        """Classify and summarize a single email using strict JSON schema output."""
+        feedback_block = ""
+        if feedback_examples:
+            lines = [
+                f"- Sender `{ex['sender_email']}`, Subject `{ex['subject'][:80]}` -> User corrected {ex['previous_tier']} to {ex['corrected_tier']}"
+                for ex in feedback_examples[:6]
+            ]
+            feedback_block = "\nRecent user preference corrections:\n" + "\n".join(lines) + "\n"
+
+        user_prompt = (
+            f"{feedback_block}"
+            f"Stage 1 heuristic score: {stage1.score}/100\n"
+            f"Stage 1 category hint: {stage1.category_hint or 'none'}\n"
+            f"Stage 1 signals: {', '.join(stage1.reasons) or 'none'}\n"
+            f"Direct to user: {email.is_direct_to_me} | Has unsubscribe: {email.has_unsubscribe}\n\n"
+            f"From: {email.sender_name} <{email.sender_email}>\n"
+            f"Subject: {email.subject}\n"
+            f"Received: {email.received_at}\n"
+            f"Body:\n{email.body_text[:2500] or email.snippet}\n"
+        )
+        raw_json = await self._chat_structured(
+            system_prompt=TRIAGE_SYSTEM_PROMPT,
+            user_prompt=user_prompt,
+            schema=TriageResult.model_json_schema(),
+        )
+        return TriageResult.model_validate_json(raw_json)
+
+    async def build_digest_summary(
+        self,
+        triaged_emails: list[dict[str, Any]],
+        *,
+        window_hours: int,
+    ) -> DigestSummary:
+        """Synthesize a 6-hour executive summary from triaged emails."""
+        if not triaged_emails:
+            return DigestSummary(
+                executive_summary=f"No new emails were received in the last {window_hours} hours.",
+                highlights=[],
+            )
+
+        important_items = [
+            e for e in triaged_emails if e["importance_tier"] in ("CRITICAL", "IMPORTANT", "AI_SIGNAL")
+        ]
+        filtered_count = sum(1 for e in triaged_emails if e["importance_tier"] == "NOT_IMPORTANT")
+
+        if not important_items:
+            return DigestSummary(
+                executive_summary=(
+                    f"Scanned {len(triaged_emails)} new emails over the last {window_hours} hours. "
+                    f"All {filtered_count} were classified as low-priority promotional or noise."
+                ),
+                highlights=[f"{filtered_count} promotional/noise emails filtered automatically."],
+            )
+
+        digest_lines: list[str] = []
+        for item in important_items[:25]:
+            actions = ", ".join(a.get("task", "") for a in item.get("action_items", []) if a.get("task"))
+            action_str = f" | Actions: {actions}" if actions else ""
+            digest_lines.append(
+                f"[{item['importance_tier']} | {item['category']}] "
+                f"{item['sender_email']} — {item['subject']}: {item['tldr']}{action_str}"
+            )
+
+        user_prompt = (
+            f"Time window: Last {window_hours} hours.\n"
+            f"Total scanned: {len(triaged_emails)} | Filtered noise: {filtered_count}\n\n"
+            f"Key emails:\n" + "\n".join(digest_lines)
+        )
+        raw_json = await self._chat_structured(
+            system_prompt=DIGEST_SYSTEM_PROMPT,
+            user_prompt=user_prompt,
+            schema=DigestSummary.model_json_schema(),
+        )
+        return DigestSummary.model_validate_json(raw_json)

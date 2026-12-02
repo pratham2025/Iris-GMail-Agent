@@ -1,0 +1,87 @@
+export type ImportanceTier = "CRITICAL" | "IMPORTANT" | "AI_SIGNAL" | "NOT_IMPORTANT";
+
+export interface ActionItem {
+  task: string;
+  deadline: string | null;
+}
+
+export interface TriagedEmail {
+  id: number;
+  gmail_id: string;
+  thread_id: string;
+  sync_run_id: number | null;
+  sender_name: string;
+  sender_email: string;
+  subject: string;
+  received_at: string;
+  snippet: string;
+  body_text: string;
+  gmail_url: string;
+  is_direct_to_me: boolean;
+  has_unsubscribe: boolean;
+  stage1_score: number;
+  stage1_tags: string[];
+  importance_tier: ImportanceTier;
+  importance_score: number;
+  category: string;
+  tldr: string;
+  action_items: ActionItem[];
+  triage_reason: string;
+  is_saved: boolean;
+  user_override_tier: string | null;
+  created_at: string;
+}
+
+export interface SyncDigest {
+  id: number;
+  started_at: string;
+  finished_at: string | null;
+  status: "running" | "completed" | "needs_login" | "error";
+  window_start: string | null;
+  window_end: string | null;
+  total_fetched: number;
+  new_processed: number;
+  critical_count: number;
+  important_count: number;
+  ai_signal_count: number;
+  filtered_count: number;
+  executive_summary: string;
+  highlights: string[];
+  error_message: string | null;
+  emails: TriagedEmail[];
+}
+
+export interface FilterRule {
+  id: number;
+  rule_type: "vip_sender" | "block_sender" | "vip_domain" | "block_domain" | "keyword_boost";
+  pattern: string;
+  score_delta: number;
+  category_hint: string | null;
+  description: string;
+  is_active: boolean;
+  created_at: string;
+}
+
+export interface HealthResponse {
+  status: string;
+  ollama: {
+    reachable: boolean;
+    active_model: string;
+    model_available: boolean;
+    installed_models: string[];
+    error?: string;
+  };
+  sync_interval_hours: number;
+  enable_toast_notifications: boolean;
+  ingestor_mode: string;
+  next_run_at: string | null;
+  stats: {
+    total_emails: number;
+    critical_count: number;
+    important_count: number;
+    ai_signal_count: number;
+    filtered_count: number;
+    saved_count: number;
+  };
+  latest_sync: SyncDigest | null;
+}
