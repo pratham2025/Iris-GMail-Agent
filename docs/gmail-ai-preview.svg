@@ -1,0 +1,193 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 660" width="1120" height="660" font-family="Inter, Segoe UI, Arial, sans-serif">
+  <defs>
+    <linearGradient id="aiGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#DBEAFE" stop-opacity="0.88"/>
+      <stop offset="55%" stop-color="#EDE9FE" stop-opacity="0.82"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.98"/>
+    </linearGradient>
+    <filter id="cardShadow" x="-2%" y="-4%" width="104%" height="110%">
+      <feDropShadow dx="0" dy="2" stdDeviation="4" flood-color="#0F172A" flood-opacity="0.06"/>
+    </filter>
+  </defs>
+
+  <!-- App Background -->
+  <rect width="1120" height="660" rx="16" fill="#F6F8FC"/>
+
+  <!-- Top Header -->
+  <rect width="1120" height="62" rx="16" fill="#F6F8FC"/>
+  <!-- Menu Icon -->
+  <g stroke="#475569" stroke-width="2" stroke-linecap="round">
+    <line x1="24" y1="25" x2="40" y2="25"/>
+    <line x1="24" y1="31" x2="40" y2="31"/>
+    <line x1="24" y1="37" x2="40" y2="37"/>
+  </g>
+  <!-- Logo Box -->
+  <rect x="54" y="15" width="34" height="34" rx="10" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <rect x="62" y="24" width="18" height="14" rx="3" fill="none" stroke="#EA4335" stroke-width="1.8"/>
+  <polyline points="63,25 71,32 79,25" fill="none" stroke="#EA4335" stroke-width="1.8"/>
+  <circle cx="85" cy="18" r="5" fill="#EFF6FF"/>
+  <path d="M85 14 L86.2 16.8 L89 18 L86.2 19.2 L85 22 L83.8 19.2 L81 18 L83.8 16.8 Z" fill="#0B57D0"/>
+  <text x="98" y="38" font-size="18" font-weight="500" fill="#1E293B">Gmail <tspan font-weight="700" fill="#0B57D0">AI</tspan></text>
+
+  <!-- Wide Search Pill -->
+  <rect x="240" y="13" width="560" height="38" rx="19" fill="#EAF1FB"/>
+  <circle cx="264" cy="31" r="6" fill="none" stroke="#475569" stroke-width="1.8"/>
+  <line x1="268.5" y1="35.5" x2="273" y2="40" stroke="#475569" stroke-width="1.8" stroke-linecap="round"/>
+  <text x="284" y="36" font-size="13" fill="#475569">Search mail with AI &amp; FTS5 (Ctrl+K)</text>
+
+  <!-- Right Status Chip -->
+  <rect x="850" y="16" width="185" height="32" rx="16" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <circle cx="867" cy="32" r="4" fill="#10B981"/>
+  <text x="878" y="36" font-size="11.5" font-family="Consolas, monospace" fill="#1E293B">qwen3.5:4b</text>
+  <text x="954" y="36" font-size="11.5" fill="#CBD5E1">·</text>
+  <text x="965" y="36" font-size="11.5" font-family="Consolas, monospace" font-weight="600" fill="#0B57D0">05:42:18</text>
+
+  <!-- Key & Settings Icons -->
+  <circle cx="1058" cy="32" r="15" fill="#F1F5F9"/>
+  <circle cx="1055" cy="32" r="3.5" fill="none" stroke="#475569" stroke-width="1.6"/>
+  <line x1="1058.5" y1="32" x2="1065" y2="32" stroke="#475569" stroke-width="1.6"/>
+  <circle cx="1093" cy="32" r="15" fill="#F1F5F9"/>
+  <circle cx="1093" cy="32" r="5" fill="none" stroke="#475569" stroke-width="1.6"/>
+
+  <!-- Left Rail -->
+  <!-- Sync Mail CTA -->
+  <rect x="18" y="72" width="142" height="46" rx="15" fill="#C2E7FF" filter="url(#cardShadow)"/>
+  <text x="58" y="100" font-size="13.5" font-weight="600" fill="#001D35">Sync Mail</text>
+  <path d="M36 95 A7 7 0 1 1 42 101" fill="none" stroke="#001D35" stroke-width="1.8" stroke-linecap="round"/>
+
+  <!-- Nav Items -->
+  <path d="M0 134 H196 A17 17 0 0 1 196 168 H0 Z" fill="#D3E3FD"/>
+  <text x="48" y="155" font-size="13" font-weight="600" fill="#041E49">Inbox</text>
+  <text x="176" y="155" font-size="11.5" font-family="Consolas, monospace" font-weight="600" fill="#041E49">3</text>
+
+  <text x="48" y="189" font-size="13" font-weight="500" fill="#334155">Starred &amp; Saved</text>
+  <text x="176" y="189" font-size="11.5" font-family="Consolas, monospace" fill="#475569">4</text>
+
+  <text x="48" y="223" font-size="13" font-weight="500" fill="#334155">AI Radar</text>
+  <text x="176" y="223" font-size="11.5" font-family="Consolas, monospace" fill="#475569">2</text>
+
+  <text x="48" y="257" font-size="13" font-weight="500" fill="#334155">Filtered Noise</text>
+  <text x="176" y="257" font-size="11.5" font-family="Consolas, monospace" fill="#475569">7</text>
+
+  <!-- AI Labels -->
+  <text x="22" y="304" font-size="10.5" font-weight="700" letter-spacing="0.8" fill="#64748B">AI LABELS</text>
+  <text x="48" y="332" font-size="12.5" fill="#475569">Ops &amp; Security</text>
+  <text x="48" y="362" font-size="12.5" fill="#475569">GitHub / PR</text>
+  <text x="48" y="392" font-size="12.5" fill="#475569">Career</text>
+  <text x="48" y="422" font-size="12.5" fill="#475569">Direct</text>
+  <text x="48" y="452" font-size="12.5" fill="#475569">Finance</text>
+
+  <!-- Footer Privacy Pill -->
+  <text x="24" y="618" font-size="11" font-weight="600" fill="#475569">✦ Local Privacy Mode</text>
+  <text x="24" y="635" font-size="10" font-family="Consolas, monospace" fill="#64748B">12 emails indexed locally</text>
+
+  <!-- Main White Inbox Pane -->
+  <rect x="222" y="68" width="882" height="576" rx="16" fill="#FFFFFF" stroke="#E2E8F0" filter="url(#cardShadow)"/>
+
+  <!-- 6-Hour AI Briefing Card -->
+  <rect x="238" y="84" width="850" height="122" rx="14" fill="url(#aiGrad)" stroke="#BFDBFE"/>
+  <rect x="254" y="96" width="26" height="26" rx="8" fill="#DBEAFE"/>
+  <text x="262" y="114" font-size="13" fill="#0B57D0">✦</text>
+  <text x="288" y="113" font-size="12.5" font-weight="700" fill="#0F172A">6-Hour AI Briefing</text>
+  <text x="410" y="113" font-size="11" font-family="Consolas, monospace" fill="#64748B">#11 · 3m ago</text>
+
+  <!-- Briefing Chips -->
+  <rect x="502" y="99" width="66" height="18" rx="9" fill="#FFF1F2" stroke="#FECDD3"/>
+  <text x="511" y="111.5" font-size="10" font-family="Consolas, monospace" font-weight="600" fill="#BE123C">2 Critical</text>
+  <rect x="574" y="99" width="76" height="18" rx="9" fill="#FFFBEB" stroke="#FDE68A"/>
+  <text x="583" y="111.5" font-size="10" font-family="Consolas, monospace" font-weight="600" fill="#92400E">1 Important</text>
+  <rect x="656" y="99" width="72" height="18" rx="9" fill="#EEF2FF" stroke="#C7D2FE"/>
+  <text x="665" y="111.5" font-size="10" font-family="Consolas, monospace" font-weight="600" fill="#4338CA">2 AI Signal</text>
+  <rect x="734" y="99" width="68" height="18" rx="9" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <text x="743" y="111.5" font-size="10" font-family="Consolas, monospace" fill="#475569">7 Filtered</text>
+
+  <!-- Inner White Summary Well -->
+  <rect x="252" y="130" width="822" height="64" rx="10" fill="#FFFFFF" fill-opacity="0.86" stroke="#DBEAFE"/>
+  <text x="266" y="150" font-size="12" fill="#334155">Production OpenAI org reached 95% monthly quota; PR #412 review requested on ai-infra/rag-engine with 1 CI check failing.</text>
+  <rect x="266" y="162" width="215" height="22" rx="6" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <text x="275" y="176.5" font-size="11" font-weight="600" fill="#0F172A">API Quota 95% — due 6 PM UTC</text>
+  <rect x="490" y="162" width="212" height="22" rx="6" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <text x="499" y="176.5" font-size="11" font-weight="600" fill="#0F172A">Interview slots due tomorrow</text>
+  <rect x="710" y="162" width="160" height="22" rx="6" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <text x="719" y="176.5" font-size="11" font-weight="600" fill="#0F172A">PR #412 lint failure</text>
+
+  <!-- List Toolbar -->
+  <line x1="222" y1="220" x2="1104" y2="220" stroke="#E2E8F0"/>
+  <text x="268" y="242" font-size="11.5" fill="#64748B">Sorted by AI Priority &amp; Latest</text>
+  <text x="1028" y="242" font-size="11.5" font-family="Consolas, monospace" fill="#64748B">1–4 of 4</text>
+  <line x1="222" y1="254" x2="1104" y2="254" stroke="#E2E8F0"/>
+
+  <!-- Category Tabs -->
+  <text x="268" y="279" font-size="12" font-weight="600" fill="#0B57D0">Primary &amp; Important</text>
+  <rect x="394" y="266" width="20" height="17" rx="8.5" fill="#EFF6FF"/>
+  <text x="401" y="278" font-size="10.5" font-family="Consolas, monospace" font-weight="700" fill="#0B57D0">3</text>
+  <rect x="242" y="291" width="248" height="3" rx="1.5" fill="#0B57D0"/>
+
+  <text x="556" y="279" font-size="12" font-weight="500" fill="#475569">AI Radar</text>
+  <rect x="614" y="266" width="20" height="17" rx="8.5" fill="#EEF2FF"/>
+  <text x="621" y="278" font-size="10.5" font-family="Consolas, monospace" font-weight="700" fill="#4338CA">2</text>
+
+  <text x="846" y="279" font-size="12" font-weight="500" fill="#475569">Filtered Noise</text>
+  <rect x="936" y="266" width="20" height="17" rx="8.5" fill="#F1F5F9"/>
+  <text x="943" y="278" font-size="10.5" font-family="Consolas, monospace" font-weight="600" fill="#334155">7</text>
+  <line x1="222" y1="294" x2="1104" y2="294" stroke="#E2E8F0"/>
+
+  <!-- Row 1: Critical -->
+  <rect x="223" y="295" width="880" height="46" fill="#FFF1F2" fill-opacity="0.45"/>
+  <text x="240" y="323" font-size="15" fill="#F59E0B">★</text>
+  <rect x="268" y="309" width="60" height="18" rx="4" fill="#FFF1F2" stroke="#FECDD3"/>
+  <text x="275" y="321.5" font-size="10" font-family="Consolas, monospace" font-weight="700" fill="#BE123C">CRIT 95</text>
+  <text x="342" y="322" font-size="12.5" font-weight="600" fill="#0F172A">OpenAI Billing</text>
+  <rect x="462" y="309" width="84" height="18" rx="4" fill="#FFF1F2" stroke="#FECDD3"/>
+  <text x="468" y="321" font-size="9.5" font-weight="600" fill="#BE123C">Ops &amp; Security</text>
+  <text x="556" y="322" font-size="12.5" font-weight="600" fill="#0F172A">API Usage Quota Reached 95%</text>
+  <text x="748" y="322" font-size="12.5" fill="#64748B">— Prod org at $475/$500 hard limit.</text>
+  <text x="1038" y="322" font-size="11.5" font-family="Consolas, monospace" fill="#64748B">4:12 PM</text>
+  <line x1="222" y1="341" x2="1104" y2="341" stroke="#E2E8F0"/>
+
+  <!-- Row 2: Critical Career -->
+  <rect x="223" y="342" width="880" height="46" fill="#FFF1F2" fill-opacity="0.3"/>
+  <text x="240" y="370" font-size="15" fill="#F59E0B">★</text>
+  <rect x="268" y="356" width="60" height="18" rx="4" fill="#FFF1F2" stroke="#FECDD3"/>
+  <text x="275" y="368.5" font-size="10" font-family="Consolas, monospace" font-weight="700" fill="#BE123C">CRIT 90</text>
+  <text x="342" y="369" font-size="12.5" font-weight="600" fill="#0F172A">AI Recruiting</text>
+  <rect x="462" y="356" width="48" height="18" rx="4" fill="#ECFDF5" stroke="#A7F3D0"/>
+  <text x="470" y="368" font-size="9.5" font-weight="600" fill="#047857">Career</text>
+  <text x="520" y="369" font-size="12.5" font-weight="600" fill="#0F172A">Interview availability this week</text>
+  <text x="714" y="369" font-size="12.5" fill="#64748B">— Share two 45-min slots by tomorrow 5 PM.</text>
+  <text x="1038" y="369" font-size="11.5" font-family="Consolas, monospace" fill="#64748B">2:40 PM</text>
+  <line x1="222" y1="388" x2="1104" y2="388" stroke="#E2E8F0"/>
+
+  <!-- Row 3: Important GitHub -->
+  <rect x="223" y="389" width="880" height="46" fill="#F2F6FC"/>
+  <text x="240" y="417" font-size="15" fill="#F59E0B">★</text>
+  <rect x="268" y="403" width="60" height="18" rx="4" fill="#FFFBEB" stroke="#FDE68A"/>
+  <text x="277" y="415.5" font-size="10" font-family="Consolas, monospace" font-weight="700" fill="#92400E">IMP 82</text>
+  <text x="342" y="416" font-size="12.5" font-weight="600" fill="#0F172A">GitHub</text>
+  <rect x="462" y="403" width="68" height="18" rx="4" fill="#F0F9FF" stroke="#BAE6FD"/>
+  <text x="469" y="415" font-size="9.5" font-weight="600" fill="#0369A1">GitHub / PR</text>
+  <text x="540" y="416" font-size="12.5" font-weight="600" fill="#0F172A">[rag-engine] Review requested (#412)</text>
+  <text x="772" y="416" font-size="12.5" fill="#64748B">— Streaming JSON parser fix; 1 CI lint fail.</text>
+  <text x="1038" y="416" font-size="11.5" font-family="Consolas, monospace" fill="#64748B">1:15 PM</text>
+  <line x1="222" y1="435" x2="1104" y2="435" stroke="#E2E8F0"/>
+
+  <!-- Row 4: Finance -->
+  <rect x="223" y="436" width="880" height="46" fill="#FFFFFF"/>
+  <text x="240" y="464" font-size="15" fill="#94A3B8">☆</text>
+  <rect x="268" y="450" width="60" height="18" rx="4" fill="#FFFBEB" stroke="#FDE68A"/>
+  <text x="277" y="462.5" font-size="10" font-family="Consolas, monospace" font-weight="700" fill="#92400E">IMP 74</text>
+  <text x="342" y="463" font-size="12.5" font-weight="600" fill="#0F172A">Cloud Billing</text>
+  <rect x="462" y="450" width="52" height="18" rx="4" fill="#F0FDFA" stroke="#99F6E4"/>
+  <text x="470" y="462" font-size="9.5" font-weight="600" fill="#0F766E">Finance</text>
+  <text x="524" y="463" font-size="12.5" font-weight="600" fill="#0F172A">GPU Cluster Invoice — Dec 2026</text>
+  <text x="726" y="463" font-size="12.5" fill="#64748B">— Monthly statement ready for download.</text>
+  <text x="1038" y="463" font-size="11.5" font-family="Consolas, monospace" fill="#64748B">11:05 AM</text>
+  <line x1="222" y1="482" x2="1104" y2="482" stroke="#E2E8F0"/>
+
+  <!-- Inline Preview Callout Strip -->
+  <rect x="242" y="502" width="842" height="122" rx="14" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <text x="262" y="528" font-size="12" font-weight="700" fill="#0B57D0">✦ Thread View Preview — Click any row to open</text>
+  <text x="262" y="552" font-size="12" fill="#334155">• AI Summary &amp; Action Plan card pinned above the email body with extracted deadlines</text>
+  <text x="262" y="574" font-size="12" fill="#334155">• Filter Transparency panel showing Stage-1 heuristic score, matched tags, and qwen3.5:4b rationale</text>
+  <text x="262" y="596" font-size="12" fill="#334155">• 1-click Star (Saved Vault), Mark Important / Report Noise (adaptive feedback loop), and Open in Gmail</text>
+</svg>
