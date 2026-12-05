@@ -18,6 +18,12 @@ export const api = {
   triggerSync: () =>
     request<Record<string, unknown>>("/api/sync/trigger", { method: "POST" }),
 
+  triggerBackfill: (limit = 200) =>
+    request<{ status: string; limit?: number; message?: string }>(
+      `/api/sync/backfill?limit=${limit}`,
+      { method: "POST" }
+    ),
+
   openGmailLogin: () =>
     request<{ status: string; message: string }>("/api/gmail/login", { method: "POST" }),
 

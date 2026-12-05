@@ -42,7 +42,7 @@ class ToastNotifier:
             from winotify import Notification, audio
 
             toast = Notification(
-                app_id="AI Engineer Email Agent",
+                app_id="Iris",
                 title=title[:120],
                 msg=message[:240],
                 duration="short",

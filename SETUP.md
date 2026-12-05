@@ -1,6 +1,6 @@
-# Setup & Installation Guide — Gmail AI Agent
+# Setup & Installation Guide — Iris (AI Email Agent)
 
-This guide walks you through setting up the **AI Engineer Email Agent** on Windows from scratch, connecting your Gmail browser session, configuring Ollama (`qwen3.5:4b`), and troubleshooting common issues.
+This guide walks you through setting up **Iris** on Windows from scratch, connecting your Gmail browser session, configuring Ollama (`qwen3.5:4b`), and troubleshooting common issues.
 
 ---
 

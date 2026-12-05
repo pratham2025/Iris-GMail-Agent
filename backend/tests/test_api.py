@@ -13,6 +13,7 @@ def test_api_endpoints_end_to_end(tmp_path: Path) -> None:
         data_dir=tmp_path,
         db_path=tmp_path / "api.db",
         browser_profile_dir=tmp_path / "profile",
+        attachments_dir=tmp_path / "attachments",
         ingestor_mode="mock",
         ollama_base_url="http://127.0.0.1:19999",  # triggers deterministic Stage 1 fallback cleanly
         enable_toast_notifications=False,
@@ -64,3 +65,34 @@ def test_api_endpoints_end_to_end(tmp_path: Path) -> None:
         assert patch_resp.status_code == 200
         assert patch_resp.json()["ollama"]["active_model"] == "llama3.2:3b"
         assert patch_resp.json()["sync_interval_hours"] == 4.0
+
+        backfill_resp = client.post("/api/sync/backfill?limit=200")
+        assert backfill_resp.status_code == 200
+        assert backfill_resp.json()["status"] in {"started", "already_running"}
+
+        # Verify local attachment serving endpoint
+        att_file = settings.attachments_dir / "mock_001_billing_alert" / "usage_report.pdf"
+        att_file.parent.mkdir(parents=True, exist_ok=True)
+        att_file.write_bytes(b"%PDF-1.4 fake-pdf-bytes")
+        app.state.repo.backfill_email_html(
+            "mock_001_billing_alert",
+            body_html="",
+            attachments=[
+                {
+                    "name": "usage_report.pdf",
+                    "size": "142 KB",
+                    "mime_type": "application/pdf",
+                    "local_path": "mock_001_billing_alert/usage_report.pdf",
+                }
+            ],
+        )
+        billing_rows = client.get("/api/emails?search=usage").json()["emails"]
+        billing_id = billing_rows[0]["id"]
+        att_resp = client.get(f"/api/emails/{billing_id}/attachments/0")
+        assert att_resp.status_code == 200
+        assert att_resp.content == b"%PDF-1.4 fake-pdf-bytes"
+        assert "inline" in att_resp.headers.get("content-disposition", "")
+
+        dl_resp = client.get(f"/api/emails/{billing_id}/attachments/0?download=1")
+        assert dl_resp.status_code == 200
+        assert "attachment" in dl_resp.headers.get("content-disposition", "")

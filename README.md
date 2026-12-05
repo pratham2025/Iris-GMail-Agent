@@ -1,6 +1,6 @@
 <div align="center">
 
-# ✦ Gmail AI — Local AI-Engineer Email Agent
+# ✦ Iris — Local AI-Engineer Email Agent
 
 **A privacy-first, local-LLM Gmail monitor, smart triage engine, 6-hour briefing generator, and Gmail-style web dashboard powered by Ollama (`qwen3.5:4b`) and Playwright.**
 
@@ -28,7 +28,7 @@
 
 ## Why This Exists
 
-Standard inboxes mix production alerts, GitHub PR reviews, and interview invites together with cold sales outreach and marketing blasts. **Gmail AI** connects directly to your signed-in Gmail browser session every **6 hours**, triages new messages completely offline on your local GPU via **Ollama**, and gives you a familiar **Light-Mode Gmail interface** upgraded with built-in AI superpowers.
+Standard inboxes mix production alerts, GitHub PR reviews, and interview invites together with cold sales outreach and marketing blasts. **Iris** connects directly to your signed-in Gmail browser session every **6 hours**, triages new messages completely offline on your local GPU via **Ollama**, and gives you a familiar **Light-Mode Gmail interface** upgraded with built-in AI superpowers.
 
 - **100% Local & Private** — Your emails are never sent to external LLM APIs. Everything runs locally on Ollama + SQLite.
 - **Persistent Browser Session** — Signs in once via your installed Google Chrome (`./data/browser_profile`); no GCP OAuth app setup required.
@@ -40,7 +40,7 @@ Standard inboxes mix production alerts, GitHub PR reviews, and interview invites
 
 ## 🖥 UI Preview
 
-![Gmail AI Dashboard Preview](docs/gmail-ai-preview.svg)
+![Iris Dashboard Preview](docs/gmail-ai-preview.svg)
 
 | Surface | What You Get |
 | :--- | :--- |
@@ -164,7 +164,7 @@ python -m venv .venv
 pip install -e ".[dev]"
 playwright install chromium
 
-# 3. Build the Gmail AI frontend
+# 3. Build the Iris frontend
 npm --prefix frontend install
 npm --prefix frontend run build
 

@@ -39,6 +39,8 @@ CREATE TABLE IF NOT EXISTS emails (
     received_at TEXT NOT NULL,
     snippet TEXT NOT NULL DEFAULT '',
     body_text TEXT NOT NULL DEFAULT '',
+    body_html TEXT NOT NULL DEFAULT '',
+    attachments_json TEXT NOT NULL DEFAULT '[]',
     gmail_url TEXT NOT NULL DEFAULT '',
     is_direct_to_me INTEGER NOT NULL DEFAULT 1,
     has_unsubscribe INTEGER NOT NULL DEFAULT 0,
@@ -159,11 +161,21 @@ def get_connection(db_path: Path) -> sqlite3.Connection:
     return conn
 
 
+def _migrate_emails_table(conn: sqlite3.Connection) -> None:
+    """Safely add new columns to existing SQLite databases."""
+    cols = {row["name"] for row in conn.execute("PRAGMA table_info(emails)").fetchall()}
+    if "body_html" not in cols:
+        conn.execute("ALTER TABLE emails ADD COLUMN body_html TEXT NOT NULL DEFAULT ''")
+    if "attachments_json" not in cols:
+        conn.execute("ALTER TABLE emails ADD COLUMN attachments_json TEXT NOT NULL DEFAULT '[]'")
+
+
 def init_db(db_path: Path) -> None:
     """Initialize schema, FTS5 triggers, and seed default AI-engineer filter rules."""
     conn = get_connection(db_path)
     try:
         conn.executescript(SCHEMA_SQL)
+        _migrate_emails_table(conn)
         now = utc_now_iso()
         existing_count = conn.execute("SELECT COUNT(*) FROM filter_rules").fetchone()[0]
         if existing_count == 0:

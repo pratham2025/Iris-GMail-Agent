@@ -12,6 +12,7 @@ import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote, unquote
 
 from app.ingestor.base import (
     BaseEmailIngestor,
@@ -20,6 +21,7 @@ from app.ingestor.base import (
     clean_email_body,
     make_fallback_gmail_id,
 )
+from app.ingestor.html_sanitizer import sanitize_email_html
 
 logger = logging.getLogger(__name__)
 
@@ -37,8 +39,10 @@ def _is_login_or_challenge_url(url: str) -> bool:
     )
 
 
-def build_gmail_search_url(window_hours: int) -> str:
-    """Build a Gmail web search URL using `d` (days), since Gmail web ignores `h` (hours)."""
+def build_gmail_search_url(window_hours: int, search_query: str | None = None) -> str:
+    """Build a Gmail web search URL using `d` (days) or a custom query like `in:inbox`."""
+    if search_query and search_query.strip():
+        return f"https://mail.google.com/mail/u/0/#search/{quote(search_query.strip(), safe='')}"
     days = max(1, math.ceil(max(1, int(window_hours)) / 24))
     return f"https://mail.google.com/mail/u/0/#search/newer_than%3A{days}d"
 
@@ -118,6 +122,36 @@ async def _return_to_search_list(page: Any, search_url: str) -> None:
         await page.wait_for_selector('div[role="main"] tr.zA:visible', timeout=12000)
 
 
+def parse_gmail_download_url(raw: str) -> tuple[str, str, str]:
+    """Parse Gmail's `download_url` attr (`mime:filename:https://...`) into (mime, name, url)."""
+    text = (raw or "").strip()
+    match = re.search(r":(https?://.+)$", text, flags=re.IGNORECASE)
+    if not match:
+        return "", "", ""
+    url = match.group(1).strip()
+    prefix = text[: match.start()]
+    if ":" in prefix:
+        mime, raw_name = prefix.split(":", 1)
+    else:
+        mime, raw_name = "", prefix
+    clean_name = unquote(raw_name).strip()
+    return mime.strip(), clean_name, url
+
+
+def _safe_filename(name: str, fallback: str = "attachment") -> str:
+    base = Path((name or "").replace("\\", "/")).name
+    cleaned = re.sub(r'[<>:"/\\|?*\x00-\x1f]+', "_", base).strip(" .")
+    return cleaned[:160] or fallback
+
+
+def _format_byte_size(num_bytes: int) -> str:
+    if num_bytes < 1024:
+        return f"{num_bytes} B"
+    if num_bytes < 1024 * 1024:
+        return f"{max(1, round(num_bytes / 1024))} KB"
+    return f"{num_bytes / (1024 * 1024):.1f} MB"
+
+
 class PlaywrightGmailIngestor(BaseEmailIngestor):
     """Scrapes recent emails from Gmail using a persistent browser profile."""
 
@@ -127,10 +161,12 @@ class PlaywrightGmailIngestor(BaseEmailIngestor):
         profile_dir: Path,
         headless: bool = True,
         browser_channel: str | None = "chrome",
+        attachments_dir: Path | None = None,
     ) -> None:
         self.profile_dir = profile_dir.resolve()
         self.headless = headless
         self.browser_channel = browser_channel
+        self.attachments_dir = attachments_dir.resolve() if attachments_dir else None
 
     async def open_login_window(self, timeout_seconds: int = 300) -> bool:
         """Open a genuine unmodified Chrome/Edge window so Google Sign-In succeeds cleanly."""
@@ -180,17 +216,72 @@ class PlaywrightGmailIngestor(BaseEmailIngestor):
             finally:
                 await context.close()
 
+    async def _download_attachments(
+        self,
+        *,
+        context: Any,
+        gmail_id: str,
+        raw_attachments: list[dict[str, Any]],
+    ) -> list[dict[str, str]]:
+        """Download Gmail attachments using the authenticated browser context."""
+        max_bytes = 15 * 1024 * 1024
+        results: list[dict[str, str]] = []
+        safe_msg_dir = _safe_filename(gmail_id, fallback="msg")
+
+        for idx, item in enumerate(raw_attachments):
+            mime, parsed_name, dl_url = parse_gmail_download_url(item.get("download_url") or "")
+            url = dl_url or (item.get("href") or "").strip()
+            name = (item.get("name") or "").strip() or parsed_name or f"attachment_{idx + 1}"
+            size_label = (item.get("size") or "").strip()
+
+            att_entry: dict[str, str] = {"name": name}
+            if size_label:
+                att_entry["size"] = size_label
+            if mime:
+                att_entry["mime_type"] = mime
+
+            if url and self.attachments_dir is not None:
+                try:
+                    resp = await context.request.get(url, timeout=30000)
+                    if resp.ok:
+                        data = await resp.body()
+                        resp_ct = (resp.headers.get("content-type") or "").split(";")[0].strip().lower()
+                        is_html_file = name.lower().endswith((".html", ".htm"))
+                        if 0 < len(data) <= max_bytes and (resp_ct != "text/html" or is_html_file):
+                            target_dir = self.attachments_dir / safe_msg_dir
+                            target_dir.mkdir(parents=True, exist_ok=True)
+                            safe_name = _safe_filename(name, fallback=f"attachment_{idx + 1}")
+                            target_path = target_dir / safe_name
+                            if target_path.exists():
+                                stem = target_path.stem
+                                suffix = target_path.suffix
+                                target_path = target_dir / f"{stem}_{idx + 1}{suffix}"
+                            target_path.write_bytes(data)
+                            att_entry["local_path"] = f"{safe_msg_dir}/{target_path.name}"
+                            if not att_entry.get("size"):
+                                att_entry["size"] = _format_byte_size(len(data))
+                            if not att_entry.get("mime_type") and resp_ct:
+                                att_entry["mime_type"] = resp_ct
+                except Exception as att_exc:
+                    logger.warning("Failed downloading attachment '%s': %s", name, att_exc)
+
+            results.append(att_entry)
+        return results
+
     async def fetch_recent_emails(
         self,
         *,
         window_hours: int,
         max_emails: int,
+        search_query: str | None = None,
+        ignore_time_cutoff: bool = False,
+        on_fetch_progress: Any = None,
     ) -> list[RawEmail]:
-        """Navigate to Gmail search `newer_than:<N>d` and filter rows within `window_hours`."""
+        """Navigate to Gmail search and extract up to `max_emails` across pages."""
         from playwright.async_api import async_playwright
 
         self.profile_dir.mkdir(parents=True, exist_ok=True)
-        search_url = build_gmail_search_url(window_hours)
+        search_url = build_gmail_search_url(window_hours, search_query=search_query)
         cutoff_utc = datetime.now(timezone.utc) - timedelta(hours=max(1, int(window_hours)))
 
         async with async_playwright() as p:
@@ -240,110 +331,227 @@ class PlaywrightGmailIngestor(BaseEmailIngestor):
                         "Gmail session is not signed in. Click 'Open Gmail Login' or run `login-gmail`."
                     )
 
-                # Wait for either visible email rows or Gmail's "No messages matched" cell
-                try:
-                    await page.wait_for_selector(
-                        'div[role="main"] tr.zA:visible, div[role="main"] td.TC:visible',
-                        timeout=12000,
-                    )
-                except Exception:
-                    await page.wait_for_timeout(1500)
-
-                row_locator = page.locator('div[role="main"] tr.zA:visible')
-                row_count = min(await row_locator.count(), max_emails)
-                logger.info("Gmail search %s returned %s visible rows", search_url, row_count)
-                if row_count == 0:
-                    return []
-
-                row_metas: list[dict[str, Any]] = []
-                for idx in range(row_count):
-                    row = row_locator.nth(idx)
-                    meta = await row.evaluate(
-                        """(el) => {
-                            const senderEl = el.querySelector('span[email]');
-                            const senderEmail = senderEl ? (senderEl.getAttribute('email') || '') : '';
-                            const senderName = senderEl ? (senderEl.getAttribute('name') || senderEl.textContent || '') : '';
-                            const subjEl = el.querySelector('span.bog, span.bqe');
-                            const subject = subjEl ? subjEl.textContent.trim() : '(No Subject)';
-                            const snippetEl = el.querySelector('span.y2');
-                            const snippet = snippetEl ? snippetEl.textContent.replace(/^\\s*-\\s*/, '').trim() : '';
-                            const timeEl = el.querySelector('td.xW span[title], td.xW span');
-                            const receivedText = timeEl ? (timeEl.getAttribute('title') || timeEl.textContent || '') : '';
-                            const threadNode = el.querySelector('[data-legacy-thread-id], [data-thread-id]') || el;
-                            const legacyThread = threadNode.getAttribute('data-legacy-thread-id') || '';
-                            const threadId = legacyThread || threadNode.getAttribute('data-thread-id') || '';
-                            return { senderEmail, senderName, subject, snippet, receivedText, threadId };
-                        }"""
-                    )
-                    meta["row_index"] = idx
-                    parsed_dt = parse_gmail_timestamp(meta["receivedText"])
-                    if parsed_dt is not None and parsed_dt < cutoff_utc:
-                        logger.debug(
-                            "Skipping '%s' (%s < cutoff %s)",
-                            meta["subject"],
-                            parsed_dt.isoformat(),
-                            cutoff_utc.isoformat(),
-                        )
-                        continue
-                    row_metas.append(meta)
-
                 emails: list[RawEmail] = []
-                for meta in row_metas:
-                    idx = int(meta["row_index"])
-                    try:
-                        current_rows = page.locator('div[role="main"] tr.zA:visible')
-                        if idx >= await current_rows.count():
-                            break
-                        await current_rows.nth(idx).click()
-                        await page.wait_for_selector('div[role="main"] div.a3s:visible, h2.hP:visible', timeout=12000)
-                        await page.wait_for_timeout(400)
+                max_pages = max(1, math.ceil(max_emails / 50) + 2)
 
-                        detail = await page.evaluate(
-                            """() => {
-                                const bodyEls = Array.from(document.querySelectorAll('div[role="main"] div.a3s'));
-                                const lastBody = bodyEls.length ? bodyEls[bodyEls.length - 1] : null;
-                                const bodyText = lastBody ? (lastBody.innerText || '') : '';
-                                const hasUnsub = bodyText.toLowerCase().includes('unsubscribe') ||
-                                    Boolean(document.querySelector('div[role="main"] a[href*="unsubscribe" i]'));
-                                const msgNodes = Array.from(document.querySelectorAll('[data-legacy-message-id], [data-message-id]'));
-                                const lastMsgNode = msgNodes.length ? msgNodes[msgNodes.length - 1] : null;
-                                const gmailId = lastMsgNode
-                                    ? (lastMsgNode.getAttribute('data-legacy-message-id') || lastMsgNode.getAttribute('data-message-id') || '')
-                                    : '';
-                                const toText = (document.querySelector('span.g2')?.getAttribute('email') ||
-                                    document.querySelector('span.hb')?.innerText || '').toLowerCase();
-                                return { bodyText, hasUnsub, gmailId, url: window.location.href, toText };
+                for page_num in range(max_pages):
+                    if len(emails) >= max_emails:
+                        break
+
+                    try:
+                        await page.wait_for_selector(
+                            'div[role="main"] tr.zA:visible, div[role="main"] td.TC:visible',
+                            timeout=12000,
+                        )
+                    except Exception:
+                        await page.wait_for_timeout(1500)
+
+                    current_page_url = page.url
+                    row_locator = page.locator('div[role="main"] tr.zA:visible')
+                    total_on_page = await row_locator.count()
+                    logger.info(
+                        "Gmail page %s (%s) returned %s visible rows",
+                        page_num + 1,
+                        current_page_url,
+                        total_on_page,
+                    )
+                    if total_on_page == 0:
+                        break
+
+                    remaining = max_emails - len(emails)
+                    row_metas: list[dict[str, Any]] = []
+                    reached_cutoff = False
+
+                    for idx in range(total_on_page):
+                        if len(row_metas) >= remaining:
+                            break
+                        row = row_locator.nth(idx)
+                        meta = await row.evaluate(
+                            """(el) => {
+                                const senderEl = el.querySelector('span[email]');
+                                const senderEmail = senderEl ? (senderEl.getAttribute('email') || '') : '';
+                                const senderName = senderEl ? (senderEl.getAttribute('name') || senderEl.textContent || '') : '';
+                                const subjEl = el.querySelector('span.bog, span.bqe');
+                                const subject = subjEl ? subjEl.textContent.trim() : '(No Subject)';
+                                const snippetEl = el.querySelector('span.y2');
+                                const snippet = snippetEl ? snippetEl.textContent.replace(/^\\s*-\\s*/, '').trim() : '';
+                                const timeEl = el.querySelector('td.xW span[title], td.xW span');
+                                const receivedText = timeEl ? (timeEl.getAttribute('title') || timeEl.textContent || '') : '';
+                                const threadNode = el.querySelector('[data-legacy-thread-id], [data-thread-id]') || el;
+                                const legacyThread = threadNode.getAttribute('data-legacy-thread-id') || '';
+                                const threadId = legacyThread || threadNode.getAttribute('data-thread-id') || '';
+                                return { senderEmail, senderName, subject, snippet, receivedText, threadId };
                             }"""
                         )
+                        meta["row_index"] = idx
+                        if not ignore_time_cutoff:
+                            parsed_dt = parse_gmail_timestamp(meta["receivedText"])
+                            if parsed_dt is not None and parsed_dt < cutoff_utc:
+                                reached_cutoff = True
+                                continue
+                        row_metas.append(meta)
 
-                        sender_email = meta["senderEmail"].strip() or "unknown@unknown"
-                        subject = meta["subject"].strip() or "(No Subject)"
-                        received_at = _normalize_received_at(meta["receivedText"])
-                        gmail_id = detail["gmailId"].strip() or make_fallback_gmail_id(
-                            sender_email, subject, received_at
-                        )
-                        thread_id = meta["threadId"].strip() or gmail_id
-                        cleaned_body = clean_email_body(detail["bodyText"] or meta["snippet"])
+                    first_row_sig = row_metas[0]["threadId"] if row_metas else ""
 
-                        emails.append(
-                            RawEmail(
-                                gmail_id=gmail_id,
-                                thread_id=thread_id,
-                                sender_name=meta["senderName"].strip(),
-                                sender_email=sender_email,
-                                subject=subject,
-                                received_at=received_at,
-                                snippet=meta["snippet"].strip(),
-                                body_text=cleaned_body,
-                                gmail_url=detail["url"] or search_url,
-                                is_direct_to_me=("to me" in detail["toText"] or not detail["hasUnsub"]),
-                                has_unsubscribe=bool(detail["hasUnsub"]),
+                    for meta in row_metas:
+                        if len(emails) >= max_emails:
+                            break
+                        idx = int(meta["row_index"])
+                        try:
+                            current_rows = page.locator('div[role="main"] tr.zA:visible')
+                            if idx >= await current_rows.count():
+                                break
+                            await current_rows.nth(idx).click()
+                            await page.wait_for_selector(
+                                'div[role="main"] div.a3s:visible, h2.hP:visible',
+                                timeout=12000,
                             )
+                            await page.wait_for_timeout(350)
+
+                            detail = await page.evaluate(
+                                """async () => {
+                                    const bodyEls = Array.from(document.querySelectorAll('div[role="main"] div.a3s'));
+                                    const lastBody = bodyEls.length ? bodyEls[bodyEls.length - 1] : null;
+                                    const bodyText = lastBody ? (lastBody.innerText || '') : '';
+                                    let bodyHtml = '';
+
+                                    if (lastBody) {
+                                        const clone = lastBody.cloneNode(true);
+                                        const imgs = Array.from(clone.querySelectorAll('img'));
+                                        await Promise.all(imgs.map(async (img) => {
+                                            const src = img.getAttribute('src') || '';
+                                            if (src.startsWith('blob:') || src.includes('mail.google.com/mail/')) {
+                                                try {
+                                                    const resp = await fetch(src, { credentials: 'include' });
+                                                    const blob = await resp.blob();
+                                                    if (blob.size <= 400 * 1024 && blob.type.startsWith('image/')) {
+                                                        const dataUrl = await new Promise((resolve) => {
+                                                            const reader = new FileReader();
+                                                            reader.onloadend = () => resolve(reader.result || '');
+                                                            reader.onerror = () => resolve('');
+                                                            reader.readAsDataURL(blob);
+                                                        });
+                                                        if (dataUrl) img.setAttribute('src', String(dataUrl));
+                                                    }
+                                                } catch (_) {}
+                                            }
+                                        }));
+                                        bodyHtml = clone.innerHTML || '';
+                                    }
+
+                                    const attNodes = Array.from(
+                                        document.querySelectorAll(
+                                            'div[role="main"] [download_url], div[role="main"] div.aZo, div[role="main"] span.aZo, div[role="main"] a[href*="view=att"]'
+                                        )
+                                    );
+                                    const seenAtts = new Set();
+                                    const attachments = [];
+                                    for (const node of attNodes) {
+                                        const dlUrl =
+                                            node.getAttribute('download_url') ||
+                                            node.querySelector('[download_url]')?.getAttribute('download_url') ||
+                                            node.closest('[download_url]')?.getAttribute('download_url') ||
+                                            '';
+                                        const hrefEl = node.matches('a[href]')
+                                            ? node
+                                            : node.querySelector('a[href*="view=att"], a[href*="attid="]');
+                                        const href = hrefEl ? (hrefEl.getAttribute('href') || '') : '';
+                                        const nameEl = node.querySelector('span.aV3, .aV3');
+                                        const aria = (node.getAttribute('aria-label') || '')
+                                            .replace(/^Download attachment\\s+/i, '')
+                                            .trim();
+                                        const sizeEl = node.querySelector('div.aYp, span.SaH2Ve');
+                                        const name = nameEl ? nameEl.textContent.trim() : aria;
+                                        const size = sizeEl ? sizeEl.textContent.trim() : '';
+                                        const dedupKey = dlUrl || href || name;
+                                        if (!dedupKey || seenAtts.has(dedupKey)) continue;
+                                        seenAtts.add(dedupKey);
+                                        if (name || dlUrl || href) {
+                                            attachments.push({ name, size, download_url: dlUrl, href });
+                                        }
+                                    }
+
+                                    const hasUnsub = bodyText.toLowerCase().includes('unsubscribe') ||
+                                        Boolean(document.querySelector('div[role="main"] a[href*="unsubscribe" i]'));
+                                    const msgNodes = Array.from(document.querySelectorAll('[data-legacy-message-id], [data-message-id]'));
+                                    const lastMsgNode = msgNodes.length ? msgNodes[msgNodes.length - 1] : null;
+                                    const gmailId = lastMsgNode
+                                        ? (lastMsgNode.getAttribute('data-legacy-message-id') || lastMsgNode.getAttribute('data-message-id') || '')
+                                        : '';
+                                    const toText = (document.querySelector('span.g2')?.getAttribute('email') ||
+                                        document.querySelector('span.hb')?.innerText || '').toLowerCase();
+                                    return { bodyText, bodyHtml, attachments, hasUnsub, gmailId, url: window.location.href, toText };
+                                }"""
+                            )
+
+                            sender_email = meta["senderEmail"].strip() or "unknown@unknown"
+                            subject = meta["subject"].strip() or "(No Subject)"
+                            received_at = _normalize_received_at(meta["receivedText"])
+                            gmail_id = detail["gmailId"].strip() or make_fallback_gmail_id(
+                                sender_email, subject, received_at
+                            )
+                            thread_id = meta["threadId"].strip() or gmail_id
+                            cleaned_body = clean_email_body(detail["bodyText"] or meta["snippet"])
+                            sanitized_html = sanitize_email_html(detail.get("bodyHtml") or "")
+                            saved_attachments = await self._download_attachments(
+                                context=context,
+                                gmail_id=gmail_id,
+                                raw_attachments=detail.get("attachments") or [],
+                            )
+
+                            emails.append(
+                                RawEmail(
+                                    gmail_id=gmail_id,
+                                    thread_id=thread_id,
+                                    sender_name=meta["senderName"].strip(),
+                                    sender_email=sender_email,
+                                    subject=subject,
+                                    received_at=received_at,
+                                    snippet=meta["snippet"].strip(),
+                                    body_text=cleaned_body,
+                                    body_html=sanitized_html,
+                                    attachments=saved_attachments,
+                                    gmail_url=detail["url"] or current_page_url,
+                                    is_direct_to_me=("to me" in detail["toText"] or not detail["hasUnsub"]),
+                                    has_unsubscribe=bool(detail["hasUnsub"]),
+                                )
+                            )
+                            if on_fetch_progress is not None:
+                                on_fetch_progress(len(emails), max_emails)
+                        except Exception as row_exc:
+                            logger.warning("Failed extracting row %s: %s", idx, row_exc)
+                        finally:
+                            await _return_to_search_list(page, current_page_url)
+
+                    if len(emails) >= max_emails or reached_cutoff:
+                        break
+
+                    # Advance to next page via Gmail's "Older" pagination button
+                    older_btn = page.locator(
+                        'div[role="button"][aria-label*="Older" i]:visible, div[data-tooltip*="Older" i]:visible'
+                    ).first
+                    if await older_btn.count() == 0:
+                        break
+                    disabled_attr = await older_btn.get_attribute("aria-disabled")
+                    if disabled_attr == "true":
+                        break
+
+                    await older_btn.click()
+                    # Wait until either URL or first row changes
+                    changed = False
+                    for _ in range(15):
+                        await page.wait_for_timeout(400)
+                        if page.url != current_page_url:
+                            changed = True
+                            break
+                        new_first = await page.locator('div[role="main"] tr.zA:visible').first.get_attribute(
+                            "data-legacy-thread-id"
                         )
-                    except Exception as row_exc:
-                        logger.warning("Failed extracting row %s: %s", idx, row_exc)
-                    finally:
-                        await _return_to_search_list(page, search_url)
+                        if new_first and new_first != first_row_sig:
+                            changed = True
+                            break
+                    if not changed:
+                        break
 
                 return emails
             finally:

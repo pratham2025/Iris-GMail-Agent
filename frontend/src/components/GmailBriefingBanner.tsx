@@ -18,7 +18,7 @@ export function GmailBriefingBanner({ digests, onOpenLogin }: GmailBriefingBanne
         <div className="flex items-center gap-2.5 text-xs text-slate-700">
           <Sparkles className="h-4 w-4 text-[#0B57D0]" />
           <span>
-            <strong className="text-slate-900">6-Hour AI Briefing ready:</strong> Click{" "}
+            <strong className="font-display text-slate-900">6-Hour AI Briefing ready:</strong> Click{" "}
             <strong className="text-[#0B57D0]">Sync Mail</strong> to scan Gmail and generate your first summary.
           </span>
         </div>
@@ -42,22 +42,22 @@ export function GmailBriefingBanner({ digests, onOpenLogin }: GmailBriefingBanne
           </div>
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="text-xs font-semibold text-slate-900">
+              <span className="font-display text-[13px] font-semibold text-slate-900">
                 6-Hour AI Briefing
               </span>
-              <span className="font-mono text-[11px] text-slate-500">
+              <span className="text-[12px] font-medium tabular-nums text-slate-500">
                 #{activeDigest.id} · {relTime}
               </span>
-              <span className="rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 font-mono text-[10px] font-medium text-rose-700">
+              <span className="rounded-full border border-rose-200 bg-rose-50 px-2.5 py-0.5 text-[11px] font-semibold tabular-nums text-rose-700">
                 {activeDigest.critical_count} Critical
               </span>
-              <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 font-mono text-[10px] font-medium text-amber-800">
+              <span className="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold tabular-nums text-amber-800">
                 {activeDigest.important_count} Important
               </span>
-              <span className="rounded-full border border-indigo-200 bg-indigo-50 px-2 py-0.5 font-mono text-[10px] font-medium text-indigo-700">
+              <span className="rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-0.5 text-[11px] font-semibold tabular-nums text-indigo-700">
                 {activeDigest.ai_signal_count} AI Signal
               </span>
-              <span className="rounded-full border border-slate-200 bg-white/80 px-2 py-0.5 font-mono text-[10px] text-slate-600">
+              <span className="rounded-full border border-slate-200 bg-white/90 px-2.5 py-0.5 text-[11px] font-medium tabular-nums text-slate-600">
                 {activeDigest.filtered_count} Filtered
               </span>
             </div>
@@ -74,7 +74,7 @@ export function GmailBriefingBanner({ digests, onOpenLogin }: GmailBriefingBanne
             <select
               value={selectedIdx}
               onChange={(e) => setSelectedIdx(Number(e.target.value))}
-              className="rounded-lg border border-slate-200 bg-white px-2 py-1 font-mono text-[11px] text-slate-700 focus:border-blue-400 focus:outline-none"
+              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium tabular-nums text-slate-700 focus:border-blue-400 focus:outline-none"
               title="Switch 6h Digest Window"
             >
               {digests.slice(0, 8).map((d, idx) => (
@@ -96,7 +96,7 @@ export function GmailBriefingBanner({ digests, onOpenLogin }: GmailBriefingBanne
 
       {/* Expanded Briefing Body */}
       {expanded && (
-        <div className="space-y-2.5 border-t border-blue-200/60 bg-white/75 px-4 py-3">
+        <div className="space-y-2.5 border-t border-blue-200/60 bg-white/80 px-4 py-3">
           {activeDigest.status === "needs_login" && (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">
               <span className="inline-flex items-center gap-2">
@@ -112,7 +112,7 @@ export function GmailBriefingBanner({ digests, onOpenLogin }: GmailBriefingBanne
             </div>
           )}
 
-          <p className="text-xs leading-relaxed text-slate-700 sm:text-[13px]">
+          <p className="text-[13px] leading-relaxed text-slate-700">
             {renderBoldInline(activeDigest.executive_summary || "No summary available.")}
           </p>
 

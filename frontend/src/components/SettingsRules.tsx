@@ -136,11 +136,11 @@ export function SettingsRules({ health, onRefresh }: SettingsRulesProps) {
                   {selected && <Check className="h-4 w-4 text-[#0B57D0]" />}
                 </div>
                 <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                  <span className="rounded bg-white px-1.5 py-0.5 font-mono text-[10px] text-slate-700 border border-slate-200">
+                  <span className="rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-700">
                     {preset.badge}
                   </span>
                   {localReady && (
-                    <span className="rounded bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 font-mono text-[10px] text-emerald-700">
+                    <span className="rounded-md border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
                       Installed
                     </span>
                   )}
@@ -159,7 +159,7 @@ export function SettingsRules({ health, onRefresh }: SettingsRulesProps) {
               value={modelName}
               onChange={(e) => setModelName(e.target.value)}
               placeholder="qwen3.5:4b"
-              className="w-full rounded-xl border border-slate-300 bg-[#F8FAFC] px-3 py-2 font-mono text-sm text-slate-900 focus:border-[#0B57D0] focus:bg-white focus:outline-none"
+              className="w-full rounded-xl border border-slate-300 bg-[#F8FAFC] px-3 py-2 text-sm font-medium text-slate-900 focus:border-[#0B57D0] focus:bg-white focus:outline-none"
             />
           </label>
 
@@ -172,7 +172,7 @@ export function SettingsRules({ health, onRefresh }: SettingsRulesProps) {
               max="72"
               value={intervalHours}
               onChange={(e) => setIntervalHours(Number(e.target.value))}
-              className="w-full rounded-xl border border-slate-300 bg-[#F8FAFC] px-3 py-2 font-mono text-sm text-slate-900 focus:border-[#0B57D0] focus:bg-white focus:outline-none"
+              className="w-full rounded-xl border border-slate-300 bg-[#F8FAFC] px-3 py-2 text-sm font-medium tabular-nums text-slate-900 focus:border-[#0B57D0] focus:bg-white focus:outline-none"
             />
           </label>
 
@@ -201,9 +201,9 @@ export function SettingsRules({ health, onRefresh }: SettingsRulesProps) {
       {/* Stage 1 Filter Rules */}
       <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-sm font-semibold text-slate-900">
+          <h3 className="font-display text-sm font-semibold text-slate-900">
             Stage 1 AI-Engineer Filter Rules{" "}
-            <span className="ml-1 rounded-full bg-slate-100 px-2 py-0.5 font-mono text-xs text-slate-700">
+            <span className="ml-1 rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold tabular-nums text-slate-700">
               {rules.length}
             </span>
           </h3>
@@ -214,7 +214,7 @@ export function SettingsRules({ health, onRefresh }: SettingsRulesProps) {
                 type="button"
                 key={chip.label}
                 onClick={() => setScoreDelta(chip.value)}
-                className={`rounded-lg border px-2 py-1 font-mono text-[11px] transition ${
+                className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold tabular-nums transition ${
                   scoreDelta === chip.value
                     ? "border-blue-400 bg-blue-50 text-[#0B57D0]"
                     : "border-slate-200 bg-[#F8FAFC] text-slate-600 hover:text-slate-900"
@@ -261,7 +261,7 @@ export function SettingsRules({ health, onRefresh }: SettingsRulesProps) {
             max="100"
             value={scoreDelta}
             onChange={(e) => setScoreDelta(Number(e.target.value))}
-            className="rounded-xl border border-slate-300 bg-[#F8FAFC] px-3 py-2 font-mono text-xs text-slate-900 focus:border-[#0B57D0] focus:bg-white focus:outline-none"
+            className="rounded-xl border border-slate-300 bg-[#F8FAFC] px-3 py-2 text-xs font-medium tabular-nums text-slate-900 focus:border-[#0B57D0] focus:bg-white focus:outline-none"
             title="Score delta (-100 to +100)"
           />
 
@@ -278,12 +278,12 @@ export function SettingsRules({ health, onRefresh }: SettingsRulesProps) {
           {rules.map((rule) => (
             <div key={rule.id} className="flex items-center justify-between gap-3 px-4 py-2.5 text-xs">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="rounded-md border border-slate-200 bg-white px-2 py-0.5 font-mono text-[11px] text-slate-700">
+                <span className="rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-700">
                   {rule.rule_type}
                 </span>
                 <span className="font-semibold text-slate-900">{rule.pattern}</span>
                 <span
-                  className={`rounded-md px-1.5 py-0.5 font-mono text-[11px] font-medium ${
+                  className={`rounded-md px-2 py-0.5 text-[11px] font-semibold tabular-nums ${
                     rule.score_delta >= 0
                       ? "bg-emerald-50 text-emerald-700"
                       : "bg-rose-50 text-rose-700"

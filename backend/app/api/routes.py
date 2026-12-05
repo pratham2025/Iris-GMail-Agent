@@ -6,6 +6,7 @@ import asyncio
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from app.ingestor.gmail_playwright import PlaywrightGmailIngestor
@@ -73,6 +74,7 @@ async def get_health(request: Request) -> dict:
         "enable_toast_notifications": toast_enabled,
         "ingestor_mode": settings.ingestor_mode,
         "next_run_at": state.scheduler.get_next_run_iso() if state.scheduler else None,
+        "sync_progress": state.orchestrator.progress,
         "stats": repo.get_dashboard_stats(),
         "latest_sync": latest_sync,
     }
@@ -82,6 +84,28 @@ async def get_health(request: Request) -> dict:
 async def trigger_sync(request: Request) -> dict:
     """Trigger an immediate email sync + Ollama triage + digest cycle."""
     return await request.app.state.orchestrator.run_sync()
+
+
+@router.post("/sync/backfill")
+async def trigger_backfill(request: Request, limit: int = 200) -> dict:
+    """Start a background scan of the top N inbox emails (default 200) with live progress."""
+    clamped = max(1, min(500, limit))
+    orchestrator = request.app.state.orchestrator
+    if orchestrator._lock.locked():
+        return {"status": "already_running", "message": "A sync is already in progress."}
+
+    asyncio.create_task(
+        orchestrator.run_sync(
+            max_emails=clamped,
+            search_query="in:inbox",
+            ignore_time_cutoff=True,
+        )
+    )
+    return {
+        "status": "started",
+        "limit": clamped,
+        "message": f"Started background scan of your top {clamped} Inbox emails.",
+    }
 
 
 @router.post("/gmail/login")
@@ -127,6 +151,40 @@ async def list_emails(
         limit=limit,
     )
     return {"emails": emails}
+
+
+@router.get("/emails/{email_id}/attachments/{att_index}")
+async def get_email_attachment(
+    email_id: int,
+    att_index: int,
+    request: Request,
+    download: bool = False,
+) -> FileResponse:
+    """Serve a locally saved email attachment with strict path-traversal protection."""
+    email = request.app.state.repo.get_email(email_id)
+    if not email:
+        raise HTTPException(status_code=404, detail="Email not found")
+    attachments = email.get("attachments") or []
+    if att_index < 0 or att_index >= len(attachments):
+        raise HTTPException(status_code=404, detail="Attachment not found")
+
+    att = attachments[att_index]
+    local_rel = att.get("local_path") or ""
+    if not local_rel:
+        raise HTTPException(status_code=404, detail="Attachment file not cached locally")
+
+    base_dir = request.app.state.settings.attachments_dir.resolve()
+    target = (base_dir / local_rel).resolve()
+    if not target.is_relative_to(base_dir) or not target.is_file():
+        raise HTTPException(status_code=404, detail="Attachment file missing on disk")
+
+    disposition = "attachment" if download else "inline"
+    return FileResponse(
+        path=target,
+        media_type=att.get("mime_type") or "application/octet-stream",
+        filename=att.get("name") or target.name,
+        content_disposition_type=disposition,
+    )
 
 
 @router.post("/emails/{email_id}/save")

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+from typing import Any
 
 from app.ingestor.base import BaseEmailIngestor, RawEmail
 
@@ -15,6 +16,9 @@ class MockEmailIngestor(BaseEmailIngestor):
         *,
         window_hours: int,
         max_emails: int,
+        search_query: str | None = None,
+        ignore_time_cutoff: bool = False,
+        on_fetch_progress: Any = None,
     ) -> list[RawEmail]:
         now = datetime.now(timezone.utc)
         samples = [
@@ -32,6 +36,16 @@ class MockEmailIngestor(BaseEmailIngestor):
                     "Requests will begin failing with 429 insufficient_quota once 100% is hit. "
                     "Please review usage or increase your limit before 6:00 PM UTC today."
                 ),
+                body_html=(
+                    '<div style="font-family:Arial,sans-serif;max-width:600px;border:1px solid #e2e8f0;border-radius:8px;overflow:hidden;">'
+                    '<div style="background:#0f172a;color:#fff;padding:16px 20px;font-weight:700;">OpenAI Platform Billing</div>'
+                    '<div style="padding:20px;color:#1e293b;line-height:1.6;">'
+                    '<p>Hi Team,</p>'
+                    '<p>Your production OpenAI organization has reached <strong>95%</strong> of its monthly spend limit (<strong>$475 / $500</strong>).</p>'
+                    '<div style="background:#fff1f2;border-left:4px solid #e11d48;padding:12px 16px;margin:14px 0;">Requests will fail with <code>429 insufficient_quota</code> once 100% is hit.</div>'
+                    '</div></div>'
+                ),
+                attachments=[{"name": "usage_report.pdf", "size": "142 KB"}],
                 gmail_url="https://mail.google.com/mail/u/0/#inbox/thread_001",
                 is_direct_to_me=True,
                 has_unsubscribe=False,

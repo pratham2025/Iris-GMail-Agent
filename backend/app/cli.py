@@ -17,12 +17,16 @@ from app.pipeline.sync_orchestrator import SyncOrchestrator
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="AI Engineer Email Agent CLI")
+    parser = argparse.ArgumentParser(description="Iris — AI Engineer Email Agent CLI")
     sub = parser.add_subparsers(dest="command", required=True)
 
     sub.add_parser("login-gmail", help="Open browser window to sign into Gmail once.")
     sync_parser = sub.add_parser("sync-now", help="Run a single email sync + Ollama triage cycle.")
     sync_parser.add_argument("--mock", action="store_true", help="Use mock AI-engineer email fixtures.")
+
+    top_parser = sub.add_parser("sync-top", help="Scan and label the top N Inbox emails (default 200).")
+    top_parser.add_argument("--limit", type=int, default=200, help="Number of top emails to scan.")
+    top_parser.add_argument("--mock", action="store_true", help="Use mock AI-engineer email fixtures.")
 
     serve_parser = sub.add_parser("serve", help="Start the FastAPI dashboard and 6h scheduler.")
     serve_parser.add_argument("--host", default=None)
@@ -49,6 +53,21 @@ def main(argv: list[str] | None = None) -> int:
         repo = EmailAgentRepository(settings.db_path)
         orchestrator = SyncOrchestrator(settings=settings, repo=repo)
         result = asyncio.run(orchestrator.run_sync())
+        print(json.dumps(result, indent=2))
+        return 0 if result.get("status") == "completed" else 1
+
+    if args.command == "sync-top":
+        if args.mock:
+            settings.ingestor_mode = "mock"
+        repo = EmailAgentRepository(settings.db_path)
+        orchestrator = SyncOrchestrator(settings=settings, repo=repo)
+        result = asyncio.run(
+            orchestrator.run_sync(
+                max_emails=max(1, min(500, args.limit)),
+                search_query="in:inbox",
+                ignore_time_cutoff=True,
+            )
+        )
         print(json.dumps(result, indent=2))
         return 0 if result.get("status") == "completed" else 1
 

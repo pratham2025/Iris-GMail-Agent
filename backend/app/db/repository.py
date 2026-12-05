@@ -28,6 +28,8 @@ def _row_to_email(row: sqlite3.Row) -> dict[str, Any]:
     item["is_read_in_dashboard"] = bool(item.get("is_read_in_dashboard", 0))
     item["stage1_tags"] = json.loads(item.pop("stage1_tags_json", "[]") or "[]")
     item["action_items"] = json.loads(item.pop("action_items_json", "[]") or "[]")
+    item["attachments"] = json.loads(item.pop("attachments_json", "[]") or "[]")
+    item["body_html"] = item.get("body_html", "") or ""
     return item
 
 
@@ -149,18 +151,52 @@ class EmailAgentRepository:
             ).fetchone()
             return row is not None
 
+    def backfill_email_html(
+        self,
+        gmail_id: str,
+        *,
+        body_html: str,
+        attachments: list[dict[str, Any]] | None = None,
+    ) -> None:
+        """Backfill rich HTML body/attachments on existing rows that lacked them."""
+        if not body_html and not attachments:
+            return
+        with self._conn() as conn:
+            row = conn.execute(
+                "SELECT body_html, attachments_json FROM emails WHERE gmail_id = ?",
+                (gmail_id,),
+            ).fetchone()
+            if not row:
+                return
+            existing_atts = json.loads(row["attachments_json"] or "[]")
+            has_local_atts = any(isinstance(a, dict) and a.get("local_path") for a in existing_atts)
+            should_update_atts = bool(attachments) and (not existing_atts or not has_local_atts)
+
+            new_html = row["body_html"] or body_html
+            new_atts = json.dumps(attachments) if should_update_atts else row["attachments_json"]
+            conn.execute(
+                """
+                UPDATE emails
+                SET body_html = ?,
+                    attachments_json = ?
+                WHERE gmail_id = ?
+                """,
+                (new_html, new_atts, gmail_id),
+            )
+            conn.commit()
+
     def save_triaged_email(self, data: dict[str, Any]) -> int:
         with self._conn() as conn:
             cur = conn.execute(
                 """
                 INSERT INTO emails (
                     gmail_id, thread_id, sync_run_id, sender_name, sender_email,
-                    subject, received_at, snippet, body_text, gmail_url,
+                    subject, received_at, snippet, body_text, body_html, attachments_json, gmail_url,
                     is_direct_to_me, has_unsubscribe, stage1_score, stage1_tags_json,
                     importance_tier, importance_score, category, tldr,
                     action_items_json, triage_reason, is_saved, created_at
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     data["gmail_id"],
@@ -172,6 +208,8 @@ class EmailAgentRepository:
                     data["received_at"],
                     data.get("snippet", ""),
                     data.get("body_text", ""),
+                    data.get("body_html", ""),
+                    json.dumps(data.get("attachments", [])),
                     data.get("gmail_url", ""),
                     1 if data.get("is_direct_to_me", True) else 0,
                     1 if data.get("has_unsubscribe", False) else 0,

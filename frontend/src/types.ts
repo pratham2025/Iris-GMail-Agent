@@ -5,6 +5,13 @@ export interface ActionItem {
   deadline: string | null;
 }
 
+export interface EmailAttachment {
+  name: string;
+  size?: string;
+  mime_type?: string;
+  local_path?: string;
+}
+
 export interface TriagedEmail {
   id: number;
   gmail_id: string;
@@ -16,6 +23,8 @@ export interface TriagedEmail {
   received_at: string;
   snippet: string;
   body_text: string;
+  body_html: string;
+  attachments: EmailAttachment[];
   gmail_url: string;
   is_direct_to_me: boolean;
   has_unsubscribe: boolean;
@@ -75,6 +84,13 @@ export interface HealthResponse {
   enable_toast_notifications: boolean;
   ingestor_mode: string;
   next_run_at: string | null;
+  sync_progress?: {
+    running: boolean;
+    phase: string;
+    fetched: number;
+    processed: number;
+    total: number;
+  };
   stats: {
     total_emails: number;
     critical_count: number;

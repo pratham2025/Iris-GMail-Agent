@@ -77,7 +77,15 @@ class FakeOllamaClient:
 
 
 class FailingLoginIngestor(BaseEmailIngestor):
-    async def fetch_recent_emails(self, *, window_hours: int, max_emails: int) -> list[RawEmail]:
+    async def fetch_recent_emails(
+        self,
+        *,
+        window_hours: int,
+        max_emails: int,
+        search_query: str | None = None,
+        ignore_time_cutoff: bool = False,
+        on_fetch_progress: Any = None,
+    ) -> list[RawEmail]:
         raise NeedsLoginError("Session expired")
 
 
@@ -117,10 +125,26 @@ async def test_full_sync_dedup_fts_and_feedback(tmp_path: Path) -> None:
     assert second["status"] == "completed"
     assert second["new_processed"] == 0
 
-    # FTS5 search should find the OpenAI quota email
+    # FTS5 search should find the OpenAI quota email along with HTML replica & attachments
     hits = repo.list_emails(saved_only=True, search="quota")
     assert len(hits) == 1
     assert "OpenAI" in hits[0]["sender_name"]
+    assert "OpenAI Platform Billing" in hits[0]["body_html"]
+    assert hits[0]["attachments"] == [{"name": "usage_report.pdf", "size": "142 KB"}]
+
+    # Backfill should enrich existing rows without HTML and never overwrite populated ones
+    pr_hits = repo.list_emails(search="rag-engine")
+    assert len(pr_hits) == 1
+    assert pr_hits[0]["body_html"] == ""
+    repo.backfill_email_html(
+        pr_hits[0]["gmail_id"],
+        body_html="<div>PR #412 HTML</div>",
+        attachments=[{"name": "diff.patch", "size": "4 KB"}],
+    )
+    refreshed_pr = repo.get_email(pr_hits[0]["id"])
+    assert refreshed_pr is not None
+    assert refreshed_pr["body_html"] == "<div>PR #412 HTML</div>"
+    assert refreshed_pr["attachments"] == [{"name": "diff.patch", "size": "4 KB"}]
 
     # Rescue the filtered cold outreach via feedback & check learned rule creation
     noise = repo.list_emails(tier="NOT_IMPORTANT")

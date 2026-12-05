@@ -6,6 +6,7 @@ import hashlib
 import re
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
+from typing import Any
 
 
 class NeedsLoginError(RuntimeError):
@@ -24,6 +25,8 @@ class RawEmail:
     received_at: str
     snippet: str
     body_text: str
+    body_html: str = ""
+    attachments: list[dict[str, str]] = field(default_factory=list)
     gmail_url: str = ""
     is_direct_to_me: bool = True
     has_unsubscribe: bool = False
@@ -80,5 +83,8 @@ class BaseEmailIngestor(ABC):
         *,
         window_hours: int,
         max_emails: int,
+        search_query: str | None = None,
+        ignore_time_cutoff: bool = False,
+        on_fetch_progress: Any = None,
     ) -> list[RawEmail]:
-        """Fetch raw emails received within `window_hours`."""
+        """Fetch raw emails received within `window_hours` (or top `max_emails` if `ignore_time_cutoff`)."""

@@ -57,6 +57,13 @@ class SyncOrchestrator:
         self._custom_ollama = ollama_client
         self._custom_notifier = notifier
         self._lock = asyncio.Lock()
+        self.progress: dict[str, Any] = {
+            "running": False,
+            "phase": "idle",
+            "fetched": 0,
+            "processed": 0,
+            "total": 0,
+        }
 
     def _effective_config(self) -> dict[str, Any]:
         runtime = self.repo.get_runtime_settings()
@@ -83,6 +90,7 @@ class SyncOrchestrator:
             profile_dir=self.settings.browser_profile_dir,
             headless=self.settings.headless_scrape,
             browser_channel=self.settings.browser_channel,
+            attachments_dir=self.settings.attachments_dir,
         )
 
     def _get_ollama_client(self, model_name: str) -> OllamaPipelineClient:
@@ -115,149 +123,196 @@ class SyncOrchestrator:
         except Exception:
             return self.settings.gmail_search_window_hours
 
-    async def run_sync(self) -> dict[str, Any]:
+    async def run_sync(
+        self,
+        *,
+        max_emails: int | None = None,
+        search_query: str | None = None,
+        ignore_time_cutoff: bool = False,
+    ) -> dict[str, Any]:
         """Run a full sync cycle. Guarded by an asyncio lock against concurrent runs."""
         if self._lock.locked():
             return {"status": "already_running", "message": "A sync is already in progress."}
 
+        target_max = max_emails or self.settings.max_emails_per_sync
         async with self._lock:
-            eff = self._effective_config()
-            window_hours = self._compute_window_hours()
-            now = datetime.now(timezone.utc)
-            window_start = (now - timedelta(hours=window_hours)).isoformat()
-            window_end = now.isoformat()
-            sync_run_id = self.repo.create_sync_run(window_start, window_end)
-
-            notifier = self._get_notifier(eff["enable_toast_notifications"])
-            ingestor = self._get_ingestor()
-            ollama_client = self._get_ollama_client(eff["ollama_model"])
-
+            self.progress = {
+                "running": True,
+                "phase": "fetching",
+                "fetched": 0,
+                "processed": 0,
+                "total": target_max,
+            }
             try:
-                raw_emails: list[RawEmail] = await ingestor.fetch_recent_emails(
-                    window_hours=window_hours,
-                    max_emails=self.settings.max_emails_per_sync,
-                )
-            except NeedsLoginError as exc:
-                self.repo.complete_sync_run(
-                    sync_run_id,
-                    status="needs_login",
-                    error_message=str(exc),
-                    executive_summary="Gmail browser session requires sign-in.",
-                )
-                notifier.notify_needs_login()
-                return {"sync_run_id": sync_run_id, "status": "needs_login", "error": str(exc)}
-            except Exception as exc:
-                logger.exception("Ingestion failed during sync run %s", sync_run_id)
-                self.repo.complete_sync_run(
-                    sync_run_id,
-                    status="error",
-                    error_message=str(exc),
-                    executive_summary=f"Sync failed during email fetch: {exc}",
-                )
-                return {"sync_run_id": sync_run_id, "status": "error", "error": str(exc)}
+                eff = self._effective_config()
+                window_hours = self._compute_window_hours()
+                now = datetime.now(timezone.utc)
+                window_start = (now - timedelta(hours=window_hours)).isoformat()
+                window_end = now.isoformat()
+                sync_run_id = self.repo.create_sync_run(window_start, window_end)
 
-            rules = self.repo.list_filter_rules(active_only=True)
-            feedback_examples = self.repo.get_recent_feedback_examples(limit=8)
+                notifier = self._get_notifier(eff["enable_toast_notifications"])
+                ingestor = self._get_ingestor()
+                ollama_client = self._get_ollama_client(eff["ollama_model"])
 
-            triaged_records: list[dict[str, Any]] = []
-            for raw in raw_emails:
-                if self.repo.email_exists(raw.gmail_id):
-                    continue
+                def _on_fetch_progress(fetched: int, total: int) -> None:
+                    self.progress["fetched"] = fetched
+                    self.progress["total"] = total
 
-                stage1 = evaluate_stage1(raw, rules)
-                if stage1.hard_blocked:
-                    triage = fallback_triage_from_stage1(raw, stage1)
-                else:
-                    try:
-                        llm_res = await ollama_client.triage_email(
-                            raw,
-                            stage1,
-                            feedback_examples=feedback_examples,
+                try:
+                    fetch_kwargs: dict[str, Any] = {
+                        "window_hours": window_hours,
+                        "max_emails": target_max,
+                    }
+                    if search_query is not None or ignore_time_cutoff:
+                        fetch_kwargs["search_query"] = search_query
+                        fetch_kwargs["ignore_time_cutoff"] = ignore_time_cutoff
+                    if isinstance(ingestor, PlaywrightGmailIngestor):
+                        fetch_kwargs["on_fetch_progress"] = _on_fetch_progress
+
+                    raw_emails: list[RawEmail] = await ingestor.fetch_recent_emails(**fetch_kwargs)
+                except NeedsLoginError as exc:
+                    self.repo.complete_sync_run(
+                        sync_run_id,
+                        status="needs_login",
+                        error_message=str(exc),
+                        executive_summary="Gmail browser session requires sign-in.",
+                    )
+                    notifier.notify_needs_login()
+                    return {"sync_run_id": sync_run_id, "status": "needs_login", "error": str(exc)}
+                except Exception as exc:
+                    logger.exception("Ingestion failed during sync run %s", sync_run_id)
+                    self.repo.complete_sync_run(
+                        sync_run_id,
+                        status="error",
+                        error_message=str(exc),
+                        executive_summary=f"Sync failed during email fetch: {exc}",
+                    )
+                    return {"sync_run_id": sync_run_id, "status": "error", "error": str(exc)}
+
+                self.progress["phase"] = "triaging"
+                self.progress["fetched"] = len(raw_emails)
+                self.progress["total"] = len(raw_emails)
+
+                rules = self.repo.list_filter_rules(active_only=True)
+                feedback_examples = self.repo.get_recent_feedback_examples(limit=8)
+
+                triaged_records: list[dict[str, Any]] = []
+                for idx, raw in enumerate(raw_emails):
+                    self.progress["processed"] = idx + 1
+                    if self.repo.email_exists(raw.gmail_id):
+                        self.repo.backfill_email_html(
+                            raw.gmail_id,
+                            body_html=raw.body_html,
+                            attachments=raw.attachments,
                         )
-                        triage = llm_res.model_dump()
-                    except Exception as llm_exc:
-                        logger.warning(
-                            "Ollama triage failed for '%s'; using Stage 1 fallback: %s",
-                            raw.subject,
-                            llm_exc,
-                        )
+                        continue
+
+                    stage1 = evaluate_stage1(raw, rules)
+                    if stage1.hard_blocked:
                         triage = fallback_triage_from_stage1(raw, stage1)
+                    else:
+                        try:
+                            llm_res = await ollama_client.triage_email(
+                                raw,
+                                stage1,
+                                feedback_examples=feedback_examples,
+                            )
+                            triage = llm_res.model_dump()
+                        except Exception as llm_exc:
+                            logger.warning(
+                                "Ollama triage failed for '%s'; using Stage 1 fallback: %s",
+                                raw.subject,
+                                llm_exc,
+                            )
+                            triage = fallback_triage_from_stage1(raw, stage1)
 
-                should_save = bool(triage.get("should_save")) or triage["importance_tier"] in (
-                    "CRITICAL",
-                    "IMPORTANT",
-                )
-                record_payload = {
-                    "gmail_id": raw.gmail_id,
-                    "thread_id": raw.thread_id,
-                    "sync_run_id": sync_run_id,
-                    "sender_name": raw.sender_name,
-                    "sender_email": raw.sender_email,
-                    "subject": raw.subject,
-                    "received_at": raw.received_at,
-                    "snippet": raw.snippet,
-                    "body_text": raw.body_text,
-                    "gmail_url": raw.gmail_url,
-                    "is_direct_to_me": raw.is_direct_to_me,
-                    "has_unsubscribe": raw.has_unsubscribe,
-                    "stage1_score": stage1.score,
-                    "stage1_tags": stage1.tags,
-                    "importance_tier": triage["importance_tier"],
-                    "importance_score": int(triage["importance_score"]),
-                    "category": triage["category"],
-                    "tldr": triage["tldr"],
-                    "action_items": triage.get("action_items", []),
-                    "triage_reason": triage["reason"],
-                    "is_saved": should_save,
-                }
-                email_id = self.repo.save_triaged_email(record_payload)
-                record_payload["id"] = email_id
-                triaged_records.append(record_payload)
+                    should_save = bool(triage.get("should_save")) or triage["importance_tier"] in (
+                        "CRITICAL",
+                        "IMPORTANT",
+                    )
+                    record_payload = {
+                        "gmail_id": raw.gmail_id,
+                        "thread_id": raw.thread_id,
+                        "sync_run_id": sync_run_id,
+                        "sender_name": raw.sender_name,
+                        "sender_email": raw.sender_email,
+                        "subject": raw.subject,
+                        "received_at": raw.received_at,
+                        "snippet": raw.snippet,
+                        "body_text": raw.body_text,
+                        "body_html": raw.body_html,
+                        "attachments": raw.attachments,
+                        "gmail_url": raw.gmail_url,
+                        "is_direct_to_me": raw.is_direct_to_me,
+                        "has_unsubscribe": raw.has_unsubscribe,
+                        "stage1_score": stage1.score,
+                        "stage1_tags": stage1.tags,
+                        "importance_tier": triage["importance_tier"],
+                        "importance_score": int(triage["importance_score"]),
+                        "category": triage["category"],
+                        "tldr": triage["tldr"],
+                        "action_items": triage.get("action_items", []),
+                        "triage_reason": triage["reason"],
+                        "is_saved": should_save,
+                    }
+                    email_id = self.repo.save_triaged_email(record_payload)
+                    record_payload["id"] = email_id
+                    triaged_records.append(record_payload)
 
-            try:
-                digest = await ollama_client.build_digest_summary(
-                    triaged_records,
-                    window_hours=window_hours,
-                )
-            except Exception as digest_exc:
-                logger.warning("Digest synthesis fallback triggered: %s", digest_exc)
-                digest = build_deterministic_digest(triaged_records, window_hours)
+                self.progress["phase"] = "digest"
+                try:
+                    digest = await ollama_client.build_digest_summary(
+                        triaged_records,
+                        window_hours=window_hours,
+                    )
+                except Exception as digest_exc:
+                    logger.warning("Digest synthesis fallback triggered: %s", digest_exc)
+                    digest = build_deterministic_digest(triaged_records, window_hours)
 
-            critical_items = [r for r in triaged_records if r["importance_tier"] == "CRITICAL"]
-            important_count = sum(1 for r in triaged_records if r["importance_tier"] == "IMPORTANT")
-            ai_signal_count = sum(1 for r in triaged_records if r["importance_tier"] == "AI_SIGNAL")
-            filtered_count = sum(1 for r in triaged_records if r["importance_tier"] == "NOT_IMPORTANT")
+                critical_items = [r for r in triaged_records if r["importance_tier"] == "CRITICAL"]
+                important_count = sum(1 for r in triaged_records if r["importance_tier"] == "IMPORTANT")
+                ai_signal_count = sum(1 for r in triaged_records if r["importance_tier"] == "AI_SIGNAL")
+                filtered_count = sum(1 for r in triaged_records if r["importance_tier"] == "NOT_IMPORTANT")
 
-            self.repo.complete_sync_run(
-                sync_run_id,
-                status="completed",
-                total_fetched=len(raw_emails),
-                new_processed=len(triaged_records),
-                critical_count=len(critical_items),
-                important_count=important_count,
-                ai_signal_count=ai_signal_count,
-                filtered_count=filtered_count,
-                executive_summary=digest.executive_summary,
-                highlights=digest.highlights,
-            )
-
-            if triaged_records:
-                notifier.notify_digest_ready(
+                self.repo.complete_sync_run(
+                    sync_run_id,
+                    status="completed",
+                    total_fetched=len(raw_emails),
+                    new_processed=len(triaged_records),
                     critical_count=len(critical_items),
                     important_count=important_count,
                     ai_signal_count=ai_signal_count,
                     filtered_count=filtered_count,
-                    top_critical_subject=critical_items[0]["subject"] if critical_items else None,
+                    executive_summary=digest.executive_summary,
+                    highlights=digest.highlights,
                 )
 
-            return {
-                "sync_run_id": sync_run_id,
-                "status": "completed",
-                "total_fetched": len(raw_emails),
-                "new_processed": len(triaged_records),
-                "critical_count": len(critical_items),
-                "important_count": important_count,
-                "ai_signal_count": ai_signal_count,
-                "filtered_count": filtered_count,
-                "executive_summary": digest.executive_summary,
-            }
+                if triaged_records:
+                    notifier.notify_digest_ready(
+                        critical_count=len(critical_items),
+                        important_count=important_count,
+                        ai_signal_count=ai_signal_count,
+                        filtered_count=filtered_count,
+                        top_critical_subject=critical_items[0]["subject"] if critical_items else None,
+                    )
+
+                return {
+                    "sync_run_id": sync_run_id,
+                    "status": "completed",
+                    "total_fetched": len(raw_emails),
+                    "new_processed": len(triaged_records),
+                    "critical_count": len(critical_items),
+                    "important_count": important_count,
+                    "ai_signal_count": ai_signal_count,
+                    "filtered_count": filtered_count,
+                    "executive_summary": digest.executive_summary,
+                }
+            finally:
+                self.progress = {
+                    "running": False,
+                    "phase": "idle",
+                    "fetched": 0,
+                    "processed": 0,
+                    "total": 0,
+                }

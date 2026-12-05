@@ -62,7 +62,7 @@ export default function App() {
     try {
       const res = await api.listEmails({
         search: query.trim() || undefined,
-        limit: 200,
+        limit: 250,
       });
       setAllEmails(res.emails);
     } finally {
@@ -94,15 +94,18 @@ export default function App() {
     return () => clearInterval(id);
   }, [health?.next_run_at]);
 
-  // Periodically poll backend so scheduled 6h runs appear automatically in open tabs
+  const isBackgroundRunning = Boolean(health?.sync_progress?.running);
+
+  // Poll backend every 3s while scanning/triaging, or every 30s when idle
   useEffect(() => {
+    const intervalMs = syncing || isBackgroundRunning ? 3_000 : 30_000;
     const pollId = setInterval(() => {
       refreshAll().catch(() => {
         /* ignore transient background poll errors */
       });
-    }, 30_000);
+    }, intervalMs);
     return () => clearInterval(pollId);
-  }, [refreshAll]);
+  }, [refreshAll, syncing, isBackgroundRunning]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -136,6 +139,17 @@ export default function App() {
       setBanner(`Sync error: ${(err as Error).message}`);
     } finally {
       setSyncing(false);
+    }
+  };
+
+  const handleScanTop200 = async () => {
+    setBanner(null);
+    try {
+      const res = await api.triggerBackfill(200);
+      setBanner(res.message || "Started scanning your top 200 Inbox emails...");
+      await refreshAll();
+    } catch (err) {
+      setBanner(`Backfill error: ${(err as Error).message}`);
     }
   };
 
@@ -249,7 +263,7 @@ export default function App() {
     <div className="flex h-screen flex-col overflow-hidden bg-[#F6F8FC] text-[#1F1F1F]">
       {/* Gmail-Style Top Header */}
       <header className="flex h-16 shrink-0 items-center justify-between gap-3 px-3 sm:px-4">
-        {/* Left: Menu + Gmail AI Brand */}
+        {/* Left: Menu + Iris Brand */}
         <div className="flex items-center gap-2 sm:w-56">
           <button
             onClick={() => setSidebarOpen((p) => !p)}
@@ -268,8 +282,8 @@ export default function App() {
               <Sparkles className="absolute -right-1 -top-1 h-3.5 w-3.5 text-[#0B57D0]" />
             </div>
             <div className="hidden sm:block">
-              <div className="text-[18px] font-medium tracking-tight text-slate-800">
-                Gmail <span className="font-semibold text-[#0B57D0]">AI</span>
+              <div className="font-display text-[19px] font-semibold tracking-tight text-slate-900">
+                Iris <span className="text-xs font-semibold text-[#0B57D0]">AI</span>
               </div>
             </div>
           </button>
@@ -287,7 +301,7 @@ export default function App() {
                 setSearchQuery(e.target.value);
                 setSelectedEmailId(null);
               }}
-              placeholder="Search mail with AI & FTS5 (Ctrl+K)"
+              placeholder="Search mail with Iris & FTS5 (Ctrl+K)"
               className="w-full bg-transparent text-sm text-slate-900 placeholder:text-slate-600 focus:outline-none"
             />
             {searchQuery && (
@@ -304,7 +318,7 @@ export default function App() {
         {/* Right: Ollama Status, 6h Countdown, Login & Settings */}
         <div className="flex items-center gap-1.5 sm:gap-2">
           <div
-            className="hidden items-center gap-2 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs shadow-sm md:inline-flex"
+            className="hidden items-center gap-2 rounded-full border border-slate-200 bg-white px-3.5 py-1.5 text-xs shadow-sm md:inline-flex"
             title="Local Ollama model & next 6h scheduled sync"
           >
             <span
@@ -312,11 +326,11 @@ export default function App() {
                 health?.ollama.reachable ? "bg-emerald-500" : "bg-rose-500"
               }`}
             />
-            <code className="font-mono text-[11px] font-medium text-slate-800">
+            <span className="font-display text-[12px] font-semibold text-slate-800">
               {health?.ollama.active_model || "qwen3.5:4b"}
-            </code>
+            </span>
             <span className="text-slate-300">·</span>
-            <span className="font-mono text-[11px] font-semibold tabular-nums text-[#0B57D0]">
+            <span className="text-[12px] font-semibold tabular-nums text-[#0B57D0]">
               {countdown}
             </span>
           </div>
@@ -350,14 +364,24 @@ export default function App() {
           <aside className="flex w-56 shrink-0 flex-col justify-between overflow-y-auto py-1 pr-1">
             <div className="space-y-4">
               {/* Signature Gmail Compose-Style Sync CTA */}
-              <div className="px-2">
+              <div className="space-y-2 px-2">
                 <button
-                  disabled={syncing}
+                  disabled={syncing || isBackgroundRunning}
                   onClick={handleSyncNow}
-                  className="inline-flex items-center gap-3 rounded-2xl bg-[#C2E7FF] px-5 py-3.5 text-sm font-medium text-[#001D35] shadow-sm transition hover:bg-[#B3DEFC] hover:shadow-md disabled:opacity-60"
+                  className="inline-flex w-full items-center gap-3 rounded-2xl bg-[#C2E7FF] px-5 py-3.5 text-sm font-medium text-[#001D35] shadow-sm transition hover:bg-[#B3DEFC] hover:shadow-md disabled:opacity-60"
                 >
-                  <RefreshCw className={`h-4 w-4 ${syncing ? "animate-spin" : ""}`} />
-                  <span>{syncing ? "Syncing..." : "Sync Mail"}</span>
+                  <RefreshCw className={`h-4 w-4 ${syncing || isBackgroundRunning ? "animate-spin" : ""}`} />
+                  <span>{syncing || isBackgroundRunning ? "Syncing..." : "Sync Mail"}</span>
+                </button>
+
+                <button
+                  disabled={syncing || isBackgroundRunning}
+                  onClick={handleScanTop200}
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-[#0B57D0] shadow-sm transition hover:bg-blue-50/70 disabled:opacity-50"
+                  title="Scan, label, and save your top 200 Inbox emails"
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  <span>Scan Top 200</span>
                 </button>
               </div>
 
@@ -380,7 +404,7 @@ export default function App() {
                         <span>{item.label}</span>
                       </span>
                       {typeof item.count === "number" && item.count > 0 && (
-                        <span className="font-mono text-[11px] tabular-nums">{item.count}</span>
+                        <span className="text-[12px] font-semibold tabular-nums">{item.count}</span>
                       )}
                     </button>
                   );
@@ -418,9 +442,9 @@ export default function App() {
             <div className="px-4 py-2 text-[11px] text-slate-500">
               <div className="flex items-center gap-1.5 font-medium text-slate-600">
                 <Sparkles className="h-3 w-3 text-[#0B57D0]" />
-                <span>Local Privacy Mode</span>
+                <span>Iris · Local Privacy</span>
               </div>
-              <div className="mt-0.5 font-mono text-[10px] text-slate-500">
+              <div className="mt-0.5 text-[11px] tabular-nums text-slate-500">
                 {health?.stats.total_emails ?? 0} total indexed
               </div>
             </div>
@@ -429,6 +453,38 @@ export default function App() {
 
         {/* Gmail Rounded Main Content Surface */}
         <main className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm">
+          {isBackgroundRunning && health?.sync_progress && (
+            <div className="flex items-center justify-between gap-4 border-b border-blue-200 bg-[#EEF4FF] px-4 py-2 text-xs text-slate-800">
+              <div className="flex items-center gap-2 font-medium">
+                <RefreshCw className="h-3.5 w-3.5 animate-spin text-[#0B57D0]" />
+                <span>
+                  {health.sync_progress.phase === "fetching"
+                    ? `Fetching Gmail emails (${health.sync_progress.fetched} / ${health.sync_progress.total})...`
+                    : health.sync_progress.phase === "triaging"
+                    ? `Triaging & labelling with ${health.ollama.active_model} (${health.sync_progress.processed} / ${health.sync_progress.total})...`
+                    : "Building 6-hour AI briefing..."}
+                </span>
+              </div>
+              <div className="h-1.5 w-36 overflow-hidden rounded-full bg-blue-200">
+                <div
+                  className="h-full rounded-full bg-[#0B57D0] transition-all duration-300"
+                  style={{
+                    width: `${Math.min(
+                      100,
+                      Math.round(
+                        ((health.sync_progress.phase === "fetching"
+                          ? health.sync_progress.fetched
+                          : health.sync_progress.processed) /
+                          Math.max(1, health.sync_progress.total)) *
+                          100
+                      )
+                    )}%`,
+                  }}
+                />
+              </div>
+            </div>
+          )}
+
           {banner && (
             <div className="flex items-center justify-between gap-3 border-b border-blue-200 bg-blue-50 px-4 py-2 text-xs text-blue-900">
               <span>{banner}</span>
@@ -442,7 +498,7 @@ export default function App() {
           )}
 
           {folder === "settings" ? (
-            <div className="flex-1 overflow-y-auto bg-[#F8FAFC] p-5">
+            <div className="min-h-0 flex-1 overflow-y-auto bg-[#F8FAFC] p-5">
               <SettingsRules health={health} onRefresh={refreshAll} />
             </div>
           ) : selectedEmail ? (
@@ -491,7 +547,6 @@ export default function App() {
                   onSync={handleSyncNow}
                   syncing={syncing}
                   onSelectEmail={(email) => setSelectedEmailId(email.id)}
-                  onToggleSave={handleToggleSave}
                   onFeedback={handleFeedback}
                 />
               </div>
