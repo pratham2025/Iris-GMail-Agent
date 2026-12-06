@@ -19,6 +19,8 @@ dependencies = [
     "winotify>=1.1.0",
     "httpx>=0.27.0",
     "beautifulsoup4>=4.12.3",
+    "pystray>=0.19.5",
+    "pillow>=10.0.0",
 ]
 
 [project.optional-dependencies]

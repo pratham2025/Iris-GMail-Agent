@@ -3,7 +3,6 @@ import {
   Cpu,
   Inbox,
   KeyRound,
-  Mail,
   Menu,
   RefreshCw,
   Search,
@@ -18,6 +17,7 @@ import { api } from "./api/client";
 import { GmailBriefingBanner } from "./components/GmailBriefingBanner";
 import { GmailThreadList, type InboxSubTab } from "./components/GmailThreadList";
 import { GmailThreadView } from "./components/GmailThreadView";
+import { IrisLogo } from "./components/IrisLogo";
 import { SettingsRules } from "./components/SettingsRules";
 import type { HealthResponse, ImportanceTier, SyncDigest, TriagedEmail } from "./types";
 import { CATEGORY_LABELS, formatCountdown } from "./utils/formatting";
@@ -139,17 +139,6 @@ export default function App() {
       setBanner(`Sync error: ${(err as Error).message}`);
     } finally {
       setSyncing(false);
-    }
-  };
-
-  const handleScanTop200 = async () => {
-    setBanner(null);
-    try {
-      const res = await api.triggerBackfill(200);
-      setBanner(res.message || "Started scanning your top 200 Inbox emails...");
-      await refreshAll();
-    } catch (err) {
-      setBanner(`Backfill error: ${(err as Error).message}`);
     }
   };
 
@@ -277,13 +266,10 @@ export default function App() {
             onClick={() => selectFolder("inbox")}
             className="flex items-center gap-2.5 text-left"
           >
-            <div className="relative flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white shadow-sm">
-              <Mail className="h-4 w-4 text-[#EA4335]" />
-              <Sparkles className="absolute -right-1 -top-1 h-3.5 w-3.5 text-[#0B57D0]" />
-            </div>
+            <IrisLogo className="h-9 w-9 shadow-sm" />
             <div className="hidden sm:block">
-              <div className="font-display text-[19px] font-semibold tracking-tight text-slate-900">
-                Iris <span className="text-xs font-semibold text-[#0B57D0]">AI</span>
+              <div className="font-display text-[20px] font-semibold tracking-tight text-slate-900">
+                Iris
               </div>
             </div>
           </button>
@@ -301,7 +287,7 @@ export default function App() {
                 setSearchQuery(e.target.value);
                 setSelectedEmailId(null);
               }}
-              placeholder="Search mail with Iris & FTS5 (Ctrl+K)"
+              placeholder="Search mail in Iris (Ctrl+K)"
               className="w-full bg-transparent text-sm text-slate-900 placeholder:text-slate-600 focus:outline-none"
             />
             {searchQuery && (
@@ -345,7 +331,7 @@ export default function App() {
 
           <button
             onClick={() => selectFolder("settings")}
-            title="AI Filter Rules & Ollama Settings"
+            title="Iris Settings & Filter Rules"
             className={`rounded-full p-2.5 transition ${
               folder === "settings"
                 ? "bg-[#D3E3FD] text-[#041E49]"
@@ -364,7 +350,7 @@ export default function App() {
           <aside className="flex w-56 shrink-0 flex-col justify-between overflow-y-auto py-1 pr-1">
             <div className="space-y-4">
               {/* Signature Gmail Compose-Style Sync CTA */}
-              <div className="space-y-2 px-2">
+              <div className="px-2">
                 <button
                   disabled={syncing || isBackgroundRunning}
                   onClick={handleSyncNow}
@@ -372,16 +358,6 @@ export default function App() {
                 >
                   <RefreshCw className={`h-4 w-4 ${syncing || isBackgroundRunning ? "animate-spin" : ""}`} />
                   <span>{syncing || isBackgroundRunning ? "Syncing..." : "Sync Mail"}</span>
-                </button>
-
-                <button
-                  disabled={syncing || isBackgroundRunning}
-                  onClick={handleScanTop200}
-                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-[#0B57D0] shadow-sm transition hover:bg-blue-50/70 disabled:opacity-50"
-                  title="Scan, label, and save your top 200 Inbox emails"
-                >
-                  <Sparkles className="h-3.5 w-3.5" />
-                  <span>Scan Top 200</span>
                 </button>
               </div>
 
@@ -411,10 +387,10 @@ export default function App() {
                 })}
               </nav>
 
-              {/* Gmail Smart AI Labels */}
+              {/* Smart Labels */}
               <div className="pt-2">
                 <div className="px-5 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                  AI Labels
+                  Labels
                 </div>
                 <div className="space-y-0.5 pr-2">
                   {SMART_LABEL_KEYS.map((key) => {

@@ -1,7 +1,19 @@
 import { useEffect, useState } from "react";
-import { Check, Cpu, Plus, Sliders, Trash2 } from "lucide-react";
+import {
+  Bell,
+  Brain,
+  Check,
+  Clock,
+  Cpu,
+  Globe,
+  History,
+  Plus,
+  Send,
+  Sliders,
+  Trash2,
+} from "lucide-react";
 import { api } from "../api/client";
-import type { FilterRule, HealthResponse } from "../types";
+import type { FeedbackEvent, FilterRule, HealthResponse } from "../types";
 
 interface SettingsRulesProps {
   health: HealthResponse | null;
@@ -29,6 +41,8 @@ const MODEL_PRESETS = [
   },
 ];
 
+const INTERVAL_PRESETS = [1, 3, 6, 12, 24];
+
 const SCORE_CHIPS = [
   { label: "+35 VIP", value: 35 },
   { label: "+20 Boost", value: 20 },
@@ -38,27 +52,57 @@ const SCORE_CHIPS = [
 
 export function SettingsRules({ health, onRefresh }: SettingsRulesProps) {
   const [rules, setRules] = useState<FilterRule[]>([]);
+  const [feedback, setFeedback] = useState<FeedbackEvent[]>([]);
   const [ruleType, setRuleType] = useState<FilterRule["rule_type"]>("vip_sender");
   const [pattern, setPattern] = useState("");
   const [scoreDelta, setScoreDelta] = useState(35);
   const [description, setDescription] = useState("");
 
-  const [modelName, setModelName] = useState(health?.ollama.active_model || "qwen3.5:4b");
-  const [intervalHours, setIntervalHours] = useState(health?.sync_interval_hours || 6);
-  const [toastEnabled, setToastEnabled] = useState(health?.enable_toast_notifications ?? true);
-  const [savedMsg, setSavedMsg] = useState("");
+  // Effective runtime settings
+  const [modelName, setModelName] = useState("qwen3.5:4b");
+  const [numCtx, setNumCtx] = useState(4096);
+  const [temperature, setTemperature] = useState(0.1);
+  const [intervalHours, setIntervalHours] = useState(6);
+  const [windowHours, setWindowHours] = useState(24);
+  const [maxEmails, setMaxEmails] = useState(40);
+  const [headlessScrape, setHeadlessScrape] = useState(true);
+  const [browserChannel, setBrowserChannel] = useState<"chrome" | "msedge" | "chromium">("chrome");
+  const [toastEnabled, setToastEnabled] = useState(true);
+  const [toastCriticalOnly, setToastCriticalOnly] = useState(false);
+  const [autoSaveSignal, setAutoSaveSignal] = useState(false);
+  const [criticalThreshold, setCriticalThreshold] = useState(85);
+  const [importantThreshold, setImportantThreshold] = useState(60);
 
-  const loadRules = async () => {
-    const res = await api.listRules();
-    setRules(res.rules);
+  const [savedMsg, setSavedMsg] = useState("");
+  const [toastStatus, setToastStatus] = useState("");
+
+  const loadRulesAndFeedback = async () => {
+    const [rulesRes, fbRes] = await Promise.all([api.listRules(), api.listFeedback(10)]);
+    setRules(rulesRes.rules);
+    setFeedback(fbRes.feedback);
   };
 
   useEffect(() => {
-    loadRules();
+    loadRulesAndFeedback();
   }, []);
 
   useEffect(() => {
-    if (health) {
+    const s = health?.settings;
+    if (s) {
+      setModelName(s.ollama_model);
+      setNumCtx(s.ollama_num_ctx);
+      setTemperature(s.ollama_temperature);
+      setIntervalHours(s.sync_interval_hours);
+      setWindowHours(s.gmail_search_window_hours);
+      setMaxEmails(s.max_emails_per_sync);
+      setHeadlessScrape(s.headless_scrape);
+      setBrowserChannel(s.browser_channel);
+      setToastEnabled(s.enable_toast_notifications);
+      setToastCriticalOnly(s.toast_only_on_critical);
+      setAutoSaveSignal(s.auto_save_ai_signal);
+      setCriticalThreshold(s.critical_threshold);
+      setImportantThreshold(s.important_threshold);
+    } else if (health) {
       setModelName(health.ollama.active_model);
       setIntervalHours(health.sync_interval_hours);
       setToastEnabled(health.enable_toast_notifications);
@@ -72,13 +116,29 @@ export function SettingsRules({ health, onRefresh }: SettingsRulesProps) {
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
     await api.updateSettings({
-      ollama_model: modelName,
+      ollama_model: modelName.trim(),
+      ollama_num_ctx: Number(numCtx),
+      ollama_temperature: Number(temperature),
       sync_interval_hours: Number(intervalHours),
+      gmail_search_window_hours: Number(windowHours),
+      max_emails_per_sync: Number(maxEmails),
+      headless_scrape: headlessScrape,
+      browser_channel: browserChannel,
       enable_toast_notifications: toastEnabled,
+      toast_only_on_critical: toastCriticalOnly,
+      auto_save_ai_signal: autoSaveSignal,
+      critical_threshold: Number(criticalThreshold),
+      important_threshold: Number(importantThreshold),
     });
     await onRefresh();
-    setSavedMsg("Configuration saved.");
+    setSavedMsg("All settings saved.");
     setTimeout(() => setSavedMsg(""), 2500);
+  };
+
+  const handleTestToast = async () => {
+    const res = await api.sendTestNotification();
+    setToastStatus(res.sent ? "Test notification sent!" : "Toast skipped on this platform.");
+    setTimeout(() => setToastStatus(""), 3000);
   };
 
   const handleAddRule = async (e: React.FormEvent) => {
@@ -92,117 +152,300 @@ export function SettingsRules({ health, onRefresh }: SettingsRulesProps) {
     });
     setPattern("");
     setDescription("");
-    await loadRules();
+    await loadRulesAndFeedback();
   };
 
   const handleDeleteRule = async (id: number) => {
     await api.deleteRule(id);
-    await loadRules();
+    await loadRulesAndFeedback();
+  };
+
+  const handleClearFeedback = async () => {
+    await api.clearFeedback();
+    await loadRulesAndFeedback();
   };
 
   return (
     <div className="space-y-6">
-      {/* Model & Schedule Studio */}
-      <form
-        onSubmit={handleSaveSettings}
-        className="space-y-5 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
-      >
-        <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
-          <Sliders className="h-4 w-4 text-[#0B57D0]" />
-          Ollama Model, 6-Hour Schedule &amp; Desktop Notifications
-        </div>
+      <form onSubmit={handleSaveSettings} className="space-y-5">
+        {/* 1. Schedule & Gmail Browser Settings */}
+        <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="font-display flex items-center gap-2 text-sm font-semibold text-slate-900">
+              <Clock className="h-4 w-4 text-[#0B57D0]" />
+              <span>Sync Schedule &amp; Gmail Browser</span>
+            </div>
 
-        {/* Model Preset Cards */}
-        <div className="grid gap-3 md:grid-cols-3">
-          {MODEL_PRESETS.map((preset) => {
-            const selected = modelName === preset.tag;
-            const localReady = isInstalled(preset.tag);
-            return (
-              <button
-                type="button"
-                key={preset.tag}
-                onClick={() => setModelName(preset.tag)}
-                className={`rounded-xl border p-3.5 text-left transition ${
-                  selected
-                    ? "border-blue-500 bg-blue-50/60"
-                    : "border-slate-200 bg-[#F8FAFC] hover:border-slate-300"
-                }`}
+            <div className="flex flex-wrap items-center gap-1">
+              {INTERVAL_PRESETS.map((hrs) => (
+                <button
+                  type="button"
+                  key={hrs}
+                  onClick={() => setIntervalHours(hrs)}
+                  className={`rounded-lg border px-2 py-1 text-[11px] font-semibold tabular-nums transition ${
+                    intervalHours === hrs
+                      ? "border-blue-400 bg-blue-50 text-[#0B57D0]"
+                      : "border-slate-200 bg-[#F8FAFC] text-slate-600 hover:text-slate-900"
+                  }`}
+                >
+                  Every {hrs}h
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <label className="space-y-1.5 text-xs text-slate-700">
+              <span className="font-medium">Sync Interval (Hours)</span>
+              <input
+                type="number"
+                step="0.5"
+                min="0.25"
+                max="168"
+                value={intervalHours}
+                onChange={(e) => setIntervalHours(Number(e.target.value))}
+                className="w-full rounded-xl border border-slate-300 bg-[#F8FAFC] px-3 py-2 text-sm font-medium tabular-nums text-slate-900 focus:border-[#0B57D0] focus:bg-white focus:outline-none"
+              />
+            </label>
+
+            <label className="space-y-1.5 text-xs text-slate-700">
+              <span className="font-medium">Search Lookback (Hours)</span>
+              <input
+                type="number"
+                min="1"
+                max="168"
+                value={windowHours}
+                onChange={(e) => setWindowHours(Number(e.target.value))}
+                className="w-full rounded-xl border border-slate-300 bg-[#F8FAFC] px-3 py-2 text-sm font-medium tabular-nums text-slate-900 focus:border-[#0B57D0] focus:bg-white focus:outline-none"
+              />
+            </label>
+
+            <label className="space-y-1.5 text-xs text-slate-700">
+              <span className="font-medium">Max Emails Per Sync</span>
+              <input
+                type="number"
+                min="5"
+                max="200"
+                value={maxEmails}
+                onChange={(e) => setMaxEmails(Number(e.target.value))}
+                className="w-full rounded-xl border border-slate-300 bg-[#F8FAFC] px-3 py-2 text-sm font-medium tabular-nums text-slate-900 focus:border-[#0B57D0] focus:bg-white focus:outline-none"
+              />
+            </label>
+
+            <label className="space-y-1.5 text-xs text-slate-700">
+              <span className="inline-flex items-center gap-1 font-medium">
+                <Globe className="h-3.5 w-3.5 text-slate-500" />
+                Browser Engine
+              </span>
+              <select
+                value={browserChannel}
+                onChange={(e) =>
+                  setBrowserChannel(e.target.value as "chrome" | "msedge" | "chromium")
+                }
+                className="w-full rounded-xl border border-slate-300 bg-[#F8FAFC] px-3 py-2 text-sm font-medium text-slate-900 focus:border-[#0B57D0] focus:bg-white focus:outline-none"
               >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-900">
-                    <Cpu className="h-3.5 w-3.5 text-[#0B57D0]" />
-                    {preset.title}
-                  </span>
-                  {selected && <Check className="h-4 w-4 text-[#0B57D0]" />}
-                </div>
-                <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                  <span className="rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-700">
-                    {preset.badge}
-                  </span>
-                  {localReady && (
-                    <span className="rounded-md border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
-                      Installed
-                    </span>
-                  )}
-                </div>
-                <p className="mt-2 text-xs leading-relaxed text-slate-600">{preset.desc}</p>
-              </button>
-            );
-          })}
-        </div>
+                <option value="chrome">Google Chrome</option>
+                <option value="msedge">Microsoft Edge</option>
+                <option value="chromium">Playwright Chromium</option>
+              </select>
+            </label>
+          </div>
 
-        <div className="grid gap-4 md:grid-cols-3">
-          <label className="space-y-1.5 text-xs text-slate-700">
-            <span className="font-medium">Custom / Active Ollama Model Tag</span>
-            <input
-              type="text"
-              value={modelName}
-              onChange={(e) => setModelName(e.target.value)}
-              placeholder="qwen3.5:4b"
-              className="w-full rounded-xl border border-slate-300 bg-[#F8FAFC] px-3 py-2 text-sm font-medium text-slate-900 focus:border-[#0B57D0] focus:bg-white focus:outline-none"
-            />
-          </label>
-
-          <label className="space-y-1.5 text-xs text-slate-700">
-            <span className="font-medium">Sync Interval (Hours)</span>
-            <input
-              type="number"
-              step="0.5"
-              min="0.5"
-              max="72"
-              value={intervalHours}
-              onChange={(e) => setIntervalHours(Number(e.target.value))}
-              className="w-full rounded-xl border border-slate-300 bg-[#F8FAFC] px-3 py-2 text-sm font-medium tabular-nums text-slate-900 focus:border-[#0B57D0] focus:bg-white focus:outline-none"
-            />
-          </label>
-
-          <label className="flex items-center gap-2.5 pt-6 text-sm text-slate-800">
+          <label className="inline-flex items-center gap-2.5 text-xs font-medium text-slate-700">
             <input
               type="checkbox"
-              checked={toastEnabled}
-              onChange={(e) => setToastEnabled(e.target.checked)}
+              checked={headlessScrape}
+              onChange={(e) => setHeadlessScrape(e.target.checked)}
               className="h-4 w-4 rounded border-slate-300 accent-[#0B57D0]"
             />
-            <span>Enable Windows Desktop Toasts</span>
+            <span>Run background Gmail sync silently (headless) — uncheck to watch browser</span>
           </label>
-        </div>
+        </section>
 
+        {/* 2. Local Model & Scoring Thresholds */}
+        <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+          <div className="font-display flex items-center gap-2 text-sm font-semibold text-slate-900">
+            <Brain className="h-4 w-4 text-[#0B57D0]" />
+            <span>Ollama Model &amp; Priority Thresholds</span>
+          </div>
+
+          <div className="grid gap-3 md:grid-cols-3">
+            {MODEL_PRESETS.map((preset) => {
+              const selected = modelName === preset.tag;
+              const localReady = isInstalled(preset.tag);
+              return (
+                <button
+                  type="button"
+                  key={preset.tag}
+                  onClick={() => setModelName(preset.tag)}
+                  className={`rounded-xl border p-3.5 text-left transition ${
+                    selected
+                      ? "border-blue-500 bg-blue-50/60"
+                      : "border-slate-200 bg-[#F8FAFC] hover:border-slate-300"
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-900">
+                      <Cpu className="h-3.5 w-3.5 text-[#0B57D0]" />
+                      {preset.title}
+                    </span>
+                    {selected && <Check className="h-4 w-4 text-[#0B57D0]" />}
+                  </div>
+                  <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                    <span className="rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-700">
+                      {preset.badge}
+                    </span>
+                    {localReady && (
+                      <span className="rounded-md border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
+                        Installed
+                      </span>
+                    )}
+                  </div>
+                  <p className="mt-2 text-xs leading-relaxed text-slate-600">{preset.desc}</p>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+            <label className="space-y-1.5 text-xs text-slate-700 lg:col-span-2">
+              <span className="font-medium">Active Ollama Model Tag</span>
+              <input
+                type="text"
+                value={modelName}
+                onChange={(e) => setModelName(e.target.value)}
+                placeholder="qwen3.5:4b"
+                className="w-full rounded-xl border border-slate-300 bg-[#F8FAFC] px-3 py-2 text-sm font-medium text-slate-900 focus:border-[#0B57D0] focus:bg-white focus:outline-none"
+              />
+            </label>
+
+            <label className="space-y-1.5 text-xs text-slate-700">
+              <span className="font-medium">Context Window</span>
+              <select
+                value={numCtx}
+                onChange={(e) => setNumCtx(Number(e.target.value))}
+                className="w-full rounded-xl border border-slate-300 bg-[#F8FAFC] px-3 py-2 text-sm font-medium tabular-nums text-slate-900 focus:border-[#0B57D0] focus:bg-white focus:outline-none"
+              >
+                <option value={2048}>2048 (Low VRAM)</option>
+                <option value={4096}>4096 (4GB VRAM)</option>
+                <option value={8192}>8192 (Long Threads)</option>
+              </select>
+            </label>
+
+            <label className="space-y-1.5 text-xs text-slate-700">
+              <span className="font-medium">Critical Score &ge;</span>
+              <input
+                type="number"
+                min="50"
+                max="99"
+                value={criticalThreshold}
+                onChange={(e) => setCriticalThreshold(Number(e.target.value))}
+                className="w-full rounded-xl border border-slate-300 bg-[#F8FAFC] px-3 py-2 text-sm font-medium tabular-nums text-slate-900 focus:border-[#0B57D0] focus:bg-white focus:outline-none"
+              />
+            </label>
+
+            <label className="space-y-1.5 text-xs text-slate-700">
+              <span className="font-medium">Important Score &ge;</span>
+              <input
+                type="number"
+                min="30"
+                max="95"
+                value={importantThreshold}
+                onChange={(e) => setImportantThreshold(Number(e.target.value))}
+                className="w-full rounded-xl border border-slate-300 bg-[#F8FAFC] px-3 py-2 text-sm font-medium tabular-nums text-slate-900 focus:border-[#0B57D0] focus:bg-white focus:outline-none"
+              />
+            </label>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-6">
+            <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700">
+              <span>Temperature:</span>
+              <select
+                value={temperature}
+                onChange={(e) => setTemperature(Number(e.target.value))}
+                className="rounded-lg border border-slate-300 bg-[#F8FAFC] px-2.5 py-1 text-xs font-semibold tabular-nums text-slate-900"
+              >
+                <option value={0}>0.0 (Strict)</option>
+                <option value={0.1}>0.1 (Balanced)</option>
+                <option value={0.3}>0.3 (Flexible)</option>
+              </select>
+            </label>
+
+            <label className="inline-flex items-center gap-2.5 text-xs font-medium text-slate-700">
+              <input
+                type="checkbox"
+                checked={autoSaveSignal}
+                onChange={(e) => setAutoSaveSignal(e.target.checked)}
+                className="h-4 w-4 rounded border-slate-300 accent-[#0B57D0]"
+              />
+              <span>Auto-star Radar newsletters &amp; research digests into Saved Vault</span>
+            </label>
+          </div>
+        </section>
+
+        {/* 3. Desktop Notifications */}
+        <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="font-display flex items-center gap-2 text-sm font-semibold text-slate-900">
+              <Bell className="h-4 w-4 text-[#0B57D0]" />
+              <span>Windows Desktop Notifications</span>
+            </div>
+
+            <div className="flex items-center gap-2">
+              {toastStatus && <span className="text-xs font-medium text-emerald-700">{toastStatus}</span>}
+              <button
+                type="button"
+                onClick={handleTestToast}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-[#F8FAFC] px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-100"
+              >
+                <Send className="h-3.5 w-3.5 text-[#0B57D0]" />
+                <span>Send Test Toast</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap gap-6">
+            <label className="inline-flex items-center gap-2.5 text-xs font-medium text-slate-800">
+              <input
+                type="checkbox"
+                checked={toastEnabled}
+                onChange={(e) => setToastEnabled(e.target.checked)}
+                className="h-4 w-4 rounded border-slate-300 accent-[#0B57D0]"
+              />
+              <span>Enable Windows Desktop Toasts</span>
+            </label>
+
+            <label className="inline-flex items-center gap-2.5 text-xs font-medium text-slate-700">
+              <input
+                type="checkbox"
+                disabled={!toastEnabled}
+                checked={toastCriticalOnly}
+                onChange={(e) => setToastCriticalOnly(e.target.checked)}
+                className="h-4 w-4 rounded border-slate-300 accent-[#0B57D0] disabled:opacity-50"
+              />
+              <span>Quiet Mode — notify only when Critical emails arrive</span>
+            </label>
+          </div>
+        </section>
+
+        {/* Save Bar */}
         <div className="flex items-center gap-3">
           <button
             type="submit"
-            className="rounded-xl bg-[#0B57D0] px-4 py-2 text-xs font-semibold text-white transition hover:bg-blue-700"
+            className="inline-flex items-center gap-2 rounded-xl bg-[#0B57D0] px-5 py-2.5 text-xs font-semibold text-white shadow-sm transition hover:bg-blue-700"
           >
-            Save Configuration
+            <Sliders className="h-3.5 w-3.5" />
+            <span>Save All Settings</span>
           </button>
-          {savedMsg && <span className="text-xs font-medium text-emerald-700">{savedMsg}</span>}
+          {savedMsg && <span className="text-xs font-semibold text-emerald-700">{savedMsg}</span>}
         </div>
       </form>
 
-      {/* Stage 1 Filter Rules */}
-      <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+      {/* 4. Stage 1 Filter Rules */}
+      <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="font-display text-sm font-semibold text-slate-900">
-            Stage 1 AI-Engineer Filter Rules{" "}
+            Stage 1 Filter Rules{" "}
             <span className="ml-1 rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold tabular-nums text-slate-700">
               {rules.length}
             </span>
@@ -304,7 +547,48 @@ export function SettingsRules({ health, onRefresh }: SettingsRulesProps) {
             </div>
           ))}
         </div>
-      </div>
+      </section>
+
+      {/* 5. Learned Feedback Memory */}
+      <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+        <div className="flex items-center justify-between gap-2">
+          <div className="font-display flex items-center gap-2 text-sm font-semibold text-slate-900">
+            <History className="h-4 w-4 text-[#0B57D0]" />
+            <span>Learned Feedback Memory ({feedback.length})</span>
+          </div>
+
+          {feedback.length > 0 && (
+            <button
+              type="button"
+              onClick={handleClearFeedback}
+              className="rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-600 transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700"
+            >
+              Clear Memory
+            </button>
+          )}
+        </div>
+
+        {feedback.length === 0 ? (
+          <p className="text-xs text-slate-500">
+            No manual corrections yet. Marking any email as Important or Noise teaches Iris your preferences.
+          </p>
+        ) : (
+          <div className="divide-y divide-slate-200/70 rounded-xl border border-slate-200 bg-[#F8FAFC]">
+            {feedback.map((item) => (
+              <div key={item.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 text-xs">
+                <div className="min-w-0 flex-1 truncate">
+                  <span className="font-semibold text-slate-900">{item.sender_email}</span>
+                  <span className="mx-1.5 text-slate-400">—</span>
+                  <span className="text-slate-600">{item.subject}</span>
+                </div>
+                <span className="shrink-0 text-[11px] font-semibold text-[#0B57D0]">
+                  {item.previous_tier} &rarr; {item.corrected_tier}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
     </div>
   );
 }

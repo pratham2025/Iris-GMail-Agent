@@ -60,15 +60,28 @@ def test_api_endpoints_end_to_end(tmp_path: Path) -> None:
 
         patch_resp = client.patch(
             "/api/settings",
-            json={"ollama_model": "llama3.2:3b", "sync_interval_hours": 4.0},
+            json={
+                "ollama_model": "llama3.2:3b",
+                "sync_interval_hours": 4.0,
+                "critical_threshold": 88,
+                "toast_only_on_critical": True,
+                "headless_scrape": False,
+            },
         )
         assert patch_resp.status_code == 200
         assert patch_resp.json()["ollama"]["active_model"] == "llama3.2:3b"
         assert patch_resp.json()["sync_interval_hours"] == 4.0
+        assert patch_resp.json()["settings"]["critical_threshold"] == 88
+        assert patch_resp.json()["settings"]["toast_only_on_critical"] is True
+        assert patch_resp.json()["settings"]["headless_scrape"] is False
 
-        backfill_resp = client.post("/api/sync/backfill?limit=200")
-        assert backfill_resp.status_code == 200
-        assert backfill_resp.json()["status"] in {"started", "already_running"}
+        fb_list = client.get("/api/feedback")
+        assert fb_list.status_code == 200
+        fb_clear = client.delete("/api/feedback")
+        assert fb_clear.status_code == 200
+
+        toast_resp = client.post("/api/notifications/test")
+        assert toast_resp.status_code == 200
 
         # Verify local attachment serving endpoint
         att_file = settings.attachments_dir / "mock_001_billing_alert" / "usage_report.pdf"

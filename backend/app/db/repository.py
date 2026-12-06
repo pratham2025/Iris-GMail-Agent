@@ -379,7 +379,7 @@ class EmailAgentRepository:
         with self._conn() as conn:
             rows = conn.execute(
                 """
-                SELECT sender_email, subject, previous_tier, corrected_tier, note, created_at
+                SELECT id, sender_email, subject, previous_tier, corrected_tier, note, created_at
                 FROM feedback_events
                 ORDER BY id DESC
                 LIMIT ?
@@ -387,6 +387,12 @@ class EmailAgentRepository:
                 (limit,),
             ).fetchall()
             return [dict(r) for r in rows]
+
+    def clear_feedback_events(self) -> int:
+        with self._conn() as conn:
+            cur = conn.execute("DELETE FROM feedback_events")
+            conn.commit()
+            return int(cur.rowcount)
 
     # ---- Filter Rules ----
 

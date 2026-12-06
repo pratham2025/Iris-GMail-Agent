@@ -71,6 +71,32 @@ export interface FilterRule {
   created_at: string;
 }
 
+export interface EffectiveSettings {
+  ollama_model: string;
+  ollama_num_ctx: number;
+  ollama_temperature: number;
+  sync_interval_hours: number;
+  gmail_search_window_hours: number;
+  max_emails_per_sync: number;
+  headless_scrape: boolean;
+  browser_channel: "chrome" | "msedge" | "chromium";
+  enable_toast_notifications: boolean;
+  toast_only_on_critical: boolean;
+  auto_save_ai_signal: boolean;
+  critical_threshold: number;
+  important_threshold: number;
+}
+
+export interface FeedbackEvent {
+  id: number;
+  sender_email: string;
+  subject: string;
+  previous_tier: string;
+  corrected_tier: string;
+  note: string;
+  created_at: string;
+}
+
 export interface HealthResponse {
   status: string;
   ollama: {
@@ -82,6 +108,7 @@ export interface HealthResponse {
   };
   sync_interval_hours: number;
   enable_toast_notifications: boolean;
+  settings?: EffectiveSettings;
   ingestor_mode: string;
   next_run_at: string | null;
   sync_progress?: {

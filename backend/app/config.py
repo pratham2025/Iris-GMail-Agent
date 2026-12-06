@@ -15,7 +15,7 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    app_name: str = "Iris — AI Engineer Email Agent"
+    app_name: str = "Iris"
     host: str = "127.0.0.1"
     port: int = 8000
 

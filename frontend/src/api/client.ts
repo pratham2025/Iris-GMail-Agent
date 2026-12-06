@@ -1,4 +1,12 @@
-import type { FilterRule, HealthResponse, ImportanceTier, SyncDigest, TriagedEmail } from "../types";
+import type {
+  EffectiveSettings,
+  FeedbackEvent,
+  FilterRule,
+  HealthResponse,
+  ImportanceTier,
+  SyncDigest,
+  TriagedEmail,
+} from "../types";
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, {
@@ -18,11 +26,8 @@ export const api = {
   triggerSync: () =>
     request<Record<string, unknown>>("/api/sync/trigger", { method: "POST" }),
 
-  triggerBackfill: (limit = 200) =>
-    request<{ status: string; limit?: number; message?: string }>(
-      `/api/sync/backfill?limit=${limit}`,
-      { method: "POST" }
-    ),
+  sendTestNotification: () =>
+    request<{ sent: boolean }>("/api/notifications/test", { method: "POST" }),
 
   openGmailLogin: () =>
     request<{ status: string; message: string }>("/api/gmail/login", { method: "POST" }),
@@ -79,11 +84,13 @@ export const api = {
   deleteRule: (ruleId: number) =>
     request<{ deleted: boolean }>(`/api/rules/${ruleId}`, { method: "DELETE" }),
 
-  updateSettings: (payload: {
-    ollama_model?: string;
-    sync_interval_hours?: number;
-    enable_toast_notifications?: boolean;
-  }) =>
+  listFeedback: (limit = 12) =>
+    request<{ feedback: FeedbackEvent[] }>(`/api/feedback?limit=${limit}`),
+
+  clearFeedback: () =>
+    request<{ cleared: number }>("/api/feedback", { method: "DELETE" }),
+
+  updateSettings: (payload: Partial<EffectiveSettings>) =>
     request<HealthResponse>("/api/settings", {
       method: "PATCH",
       body: JSON.stringify(payload),

@@ -10,7 +10,9 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from app.ingestor.gmail_playwright import PlaywrightGmailIngestor
+from app.notifications.toast import ToastNotifier
 from app.pipeline.ollama_client import OllamaPipelineClient
+from app.pipeline.sync_orchestrator import get_effective_settings
 
 router = APIRouter(prefix="/api", tags=["email-agent"])
 
@@ -35,33 +37,33 @@ class CreateRuleRequest(BaseModel):
 
 class UpdateSettingsRequest(BaseModel):
     ollama_model: str | None = Field(default=None, min_length=1)
+    ollama_num_ctx: int | None = Field(default=None, ge=1024, le=32768)
+    ollama_temperature: float | None = Field(default=None, ge=0.0, le=1.0)
     sync_interval_hours: float | None = Field(default=None, ge=0.25, le=168.0)
+    gmail_search_window_hours: int | None = Field(default=None, ge=1, le=168)
+    max_emails_per_sync: int | None = Field(default=None, ge=5, le=200)
+    headless_scrape: bool | None = None
+    browser_channel: Literal["chrome", "msedge", "chromium"] | None = None
     enable_toast_notifications: bool | None = None
+    toast_only_on_critical: bool | None = None
+    auto_save_ai_signal: bool | None = None
+    critical_threshold: int | None = Field(default=None, ge=50, le=99)
+    important_threshold: int | None = Field(default=None, ge=30, le=95)
 
 
 @router.get("/health")
 async def get_health(request: Request) -> dict:
-    """Return Ollama status, scheduler next run, dashboard stats, and latest sync."""
+    """Return Ollama status, scheduler next run, effective settings, stats, and latest sync."""
     state = request.app.state
     settings = state.settings
     repo = state.repo
-    runtime = repo.get_runtime_settings()
-
-    active_model = runtime.get("ollama_model", settings.ollama_model)
-    interval_hours = float(runtime.get("sync_interval_hours", str(settings.sync_interval_hours)))
-    toast_enabled = (
-        runtime.get(
-            "enable_toast_notifications",
-            "true" if settings.enable_toast_notifications else "false",
-        ).lower()
-        == "true"
-    )
+    eff = get_effective_settings(settings, repo)
 
     ollama_client = OllamaPipelineClient(
         base_url=settings.ollama_base_url,
-        model=active_model,
-        num_ctx=settings.ollama_num_ctx,
-        temperature=settings.ollama_temperature,
+        model=eff["ollama_model"],
+        num_ctx=eff["ollama_num_ctx"],
+        temperature=eff["ollama_temperature"],
     )
     ollama_status = await ollama_client.check_health()
     runs = repo.list_sync_runs(limit=1)
@@ -70,8 +72,9 @@ async def get_health(request: Request) -> dict:
     return {
         "status": "ok",
         "ollama": ollama_status,
-        "sync_interval_hours": interval_hours,
-        "enable_toast_notifications": toast_enabled,
+        "sync_interval_hours": eff["sync_interval_hours"],
+        "enable_toast_notifications": eff["enable_toast_notifications"],
+        "settings": eff,
         "ingestor_mode": settings.ingestor_mode,
         "next_run_at": state.scheduler.get_next_run_iso() if state.scheduler else None,
         "sync_progress": state.orchestrator.progress,
@@ -86,26 +89,21 @@ async def trigger_sync(request: Request) -> dict:
     return await request.app.state.orchestrator.run_sync()
 
 
-@router.post("/sync/backfill")
-async def trigger_backfill(request: Request, limit: int = 200) -> dict:
-    """Start a background scan of the top N inbox emails (default 200) with live progress."""
-    clamped = max(1, min(500, limit))
-    orchestrator = request.app.state.orchestrator
-    if orchestrator._lock.locked():
-        return {"status": "already_running", "message": "A sync is already in progress."}
-
-    asyncio.create_task(
-        orchestrator.run_sync(
-            max_emails=clamped,
-            search_query="in:inbox",
-            ignore_time_cutoff=True,
-        )
+@router.post("/notifications/test")
+async def send_test_notification(request: Request) -> dict:
+    """Send a test Windows Desktop Toast notification."""
+    settings = request.app.state.settings
+    notifier = ToastNotifier(
+        enabled=True,
+        dashboard_url=f"http://{settings.host}:{settings.port}",
+        icon_path=settings.data_dir / "iris.ico",
     )
-    return {
-        "status": "started",
-        "limit": clamped,
-        "message": f"Started background scan of your top {clamped} Inbox emails.",
-    }
+    sent = notifier.send(
+        "Iris Notification Check",
+        "Desktop alerts and notification sound are working.",
+        wait=True,
+    )
+    return {"sent": sent}
 
 
 @router.post("/gmail/login")
@@ -238,19 +236,32 @@ async def remove_rule(rule_id: int, request: Request) -> dict:
     return {"deleted": True}
 
 
+@router.get("/feedback")
+async def list_feedback(request: Request, limit: int = 12) -> dict:
+    """List recent learned feedback events used to calibrate triage."""
+    return {"feedback": request.app.state.repo.get_recent_feedback_examples(limit=limit)}
+
+
+@router.delete("/feedback")
+async def clear_feedback(request: Request) -> dict:
+    """Clear stored feedback calibration examples."""
+    cleared = request.app.state.repo.clear_feedback_events()
+    return {"cleared": cleared}
+
+
 @router.patch("/settings")
 async def update_settings(body: UpdateSettingsRequest, request: Request) -> dict:
-    """Persist runtime settings (model, interval, toast notifications) and apply immediately."""
+    """Persist runtime settings and apply scheduler updates immediately."""
     repo = request.app.state.repo
-    if body.ollama_model is not None:
-        repo.set_runtime_setting("ollama_model", body.ollama_model.strip())
-    if body.sync_interval_hours is not None:
-        repo.set_runtime_setting("sync_interval_hours", str(body.sync_interval_hours))
-        if request.app.state.scheduler:
-            request.app.state.scheduler.reschedule(body.sync_interval_hours)
-    if body.enable_toast_notifications is not None:
-        repo.set_runtime_setting(
-            "enable_toast_notifications",
-            "true" if body.enable_toast_notifications else "false",
-        )
+    updates = body.model_dump(exclude_none=True)
+    for key, val in updates.items():
+        if isinstance(val, bool):
+            repo.set_runtime_setting(key, "true" if val else "false")
+        elif isinstance(val, str):
+            repo.set_runtime_setting(key, val.strip())
+        else:
+            repo.set_runtime_setting(key, str(val))
+
+    if body.sync_interval_hours is not None and request.app.state.scheduler:
+        request.app.state.scheduler.reschedule(body.sync_interval_hours)
     return await get_health(request)

@@ -32,7 +32,11 @@ def create_app(
 
     runtime = repo.get_runtime_settings()
     interval_hours = float(runtime.get("sync_interval_hours", str(cfg.sync_interval_hours)))
-    scheduler = EmailScheduler(orchestrator, interval_hours=interval_hours) if enable_scheduler else None
+    scheduler = (
+        EmailScheduler(orchestrator, interval_hours=interval_hours, repo=repo)
+        if enable_scheduler
+        else None
+    )
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):

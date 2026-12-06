@@ -39,6 +39,51 @@ def build_deterministic_digest(triaged_emails: list[dict[str, Any]], window_hour
     return DigestSummary(executive_summary=summary, highlights=highlights)
 
 
+def get_effective_settings(settings: Settings, repo: EmailAgentRepository) -> dict[str, Any]:
+    """Merge static config defaults with persisted runtime overrides from SQLite."""
+    runtime = repo.get_runtime_settings()
+
+    def _as_bool(key: str, default: bool) -> bool:
+        val = runtime.get(key)
+        if val is None:
+            return default
+        return val.lower() == "true"
+
+    def _as_int(key: str, default: int) -> int:
+        val = runtime.get(key)
+        try:
+            return int(val) if val is not None else default
+        except ValueError:
+            return default
+
+    def _as_float(key: str, default: float) -> float:
+        val = runtime.get(key)
+        try:
+            return float(val) if val is not None else default
+        except ValueError:
+            return default
+
+    return {
+        "ollama_model": runtime.get("ollama_model", settings.ollama_model),
+        "ollama_num_ctx": _as_int("ollama_num_ctx", settings.ollama_num_ctx),
+        "ollama_temperature": _as_float("ollama_temperature", settings.ollama_temperature),
+        "sync_interval_hours": _as_float("sync_interval_hours", settings.sync_interval_hours),
+        "gmail_search_window_hours": _as_int(
+            "gmail_search_window_hours", settings.gmail_search_window_hours
+        ),
+        "max_emails_per_sync": _as_int("max_emails_per_sync", settings.max_emails_per_sync),
+        "headless_scrape": _as_bool("headless_scrape", settings.headless_scrape),
+        "browser_channel": runtime.get("browser_channel", settings.browser_channel or "chrome"),
+        "enable_toast_notifications": _as_bool(
+            "enable_toast_notifications", settings.enable_toast_notifications
+        ),
+        "toast_only_on_critical": _as_bool("toast_only_on_critical", False),
+        "auto_save_ai_signal": _as_bool("auto_save_ai_signal", False),
+        "critical_threshold": _as_int("critical_threshold", 85),
+        "important_threshold": _as_int("important_threshold", 60),
+    }
+
+
 class SyncOrchestrator:
     """Coordinates fetching, deduplicating, triaging, summarizing, persisting, and alerting."""
 
@@ -66,41 +111,29 @@ class SyncOrchestrator:
         }
 
     def _effective_config(self) -> dict[str, Any]:
-        runtime = self.repo.get_runtime_settings()
-        return {
-            "ollama_model": runtime.get("ollama_model", self.settings.ollama_model),
-            "sync_interval_hours": float(
-                runtime.get("sync_interval_hours", str(self.settings.sync_interval_hours))
-            ),
-            "enable_toast_notifications": (
-                runtime.get(
-                    "enable_toast_notifications",
-                    "true" if self.settings.enable_toast_notifications else "false",
-                ).lower()
-                == "true"
-            ),
-        }
+        return get_effective_settings(self.settings, self.repo)
 
-    def _get_ingestor(self) -> BaseEmailIngestor:
+    def _get_ingestor(self, eff: dict[str, Any]) -> BaseEmailIngestor:
         if self._custom_ingestor is not None:
             return self._custom_ingestor
         if self.settings.ingestor_mode == "mock":
             return MockEmailIngestor()
+        channel = eff["browser_channel"]
         return PlaywrightGmailIngestor(
             profile_dir=self.settings.browser_profile_dir,
-            headless=self.settings.headless_scrape,
-            browser_channel=self.settings.browser_channel,
+            headless=eff["headless_scrape"],
+            browser_channel=None if channel == "chromium" else channel,
             attachments_dir=self.settings.attachments_dir,
         )
 
-    def _get_ollama_client(self, model_name: str) -> OllamaPipelineClient:
+    def _get_ollama_client(self, eff: dict[str, Any]) -> OllamaPipelineClient:
         if self._custom_ollama is not None:
             return self._custom_ollama
         return OllamaPipelineClient(
             base_url=self.settings.ollama_base_url,
-            model=model_name,
-            num_ctx=self.settings.ollama_num_ctx,
-            temperature=self.settings.ollama_temperature,
+            model=eff["ollama_model"],
+            num_ctx=eff["ollama_num_ctx"],
+            temperature=eff["ollama_temperature"],
         )
 
     def _get_notifier(self, enabled: bool) -> ToastNotifier:
@@ -109,19 +142,20 @@ class SyncOrchestrator:
         return ToastNotifier(
             enabled=enabled,
             dashboard_url=f"http://{self.settings.host}:{self.settings.port}",
+            icon_path=self.settings.data_dir / "iris.ico",
         )
 
-    def _compute_window_hours(self) -> int:
+    def _compute_window_hours(self, base_window_hours: int) -> int:
         latest = self.repo.get_latest_completed_sync()
         if not latest or not latest.get("finished_at"):
-            return self.settings.gmail_search_window_hours
+            return base_window_hours
         try:
             finished = datetime.fromisoformat(latest["finished_at"])
             elapsed_hours = (datetime.now(timezone.utc) - finished).total_seconds() / 3600.0
             # Add 1h overlap for safety, capped at 72h after long laptop sleep
-            return max(self.settings.gmail_search_window_hours, min(72, int(elapsed_hours) + 1))
+            return max(base_window_hours, min(72, int(elapsed_hours) + 1))
         except Exception:
-            return self.settings.gmail_search_window_hours
+            return base_window_hours
 
     async def run_sync(
         self,
@@ -134,7 +168,8 @@ class SyncOrchestrator:
         if self._lock.locked():
             return {"status": "already_running", "message": "A sync is already in progress."}
 
-        target_max = max_emails or self.settings.max_emails_per_sync
+        eff = self._effective_config()
+        target_max = max_emails or eff["max_emails_per_sync"]
         async with self._lock:
             self.progress = {
                 "running": True,
@@ -145,15 +180,15 @@ class SyncOrchestrator:
             }
             try:
                 eff = self._effective_config()
-                window_hours = self._compute_window_hours()
+                window_hours = self._compute_window_hours(eff["gmail_search_window_hours"])
                 now = datetime.now(timezone.utc)
                 window_start = (now - timedelta(hours=window_hours)).isoformat()
                 window_end = now.isoformat()
                 sync_run_id = self.repo.create_sync_run(window_start, window_end)
 
                 notifier = self._get_notifier(eff["enable_toast_notifications"])
-                ingestor = self._get_ingestor()
-                ollama_client = self._get_ollama_client(eff["ollama_model"])
+                ingestor = self._get_ingestor(eff)
+                ollama_client = self._get_ollama_client(eff)
 
                 def _on_fetch_progress(fetched: int, total: int) -> None:
                     self.progress["fetched"] = fetched
@@ -227,9 +262,20 @@ class SyncOrchestrator:
                             )
                             triage = fallback_triage_from_stage1(raw, stage1)
 
-                    should_save = bool(triage.get("should_save")) or triage["importance_tier"] in (
-                        "CRITICAL",
-                        "IMPORTANT",
+                    score_val = int(triage["importance_score"])
+                    if not stage1.hard_blocked:
+                        if score_val >= eff["critical_threshold"]:
+                            triage["importance_tier"] = "CRITICAL"
+                        elif (
+                            score_val >= eff["important_threshold"]
+                            and triage["importance_tier"] == "NOT_IMPORTANT"
+                        ):
+                            triage["importance_tier"] = "IMPORTANT"
+
+                    should_save = (
+                        bool(triage.get("should_save"))
+                        or triage["importance_tier"] in ("CRITICAL", "IMPORTANT")
+                        or (eff["auto_save_ai_signal"] and triage["importance_tier"] == "AI_SIGNAL")
                     )
                     record_payload = {
                         "gmail_id": raw.gmail_id,
@@ -288,7 +334,9 @@ class SyncOrchestrator:
                     highlights=digest.highlights,
                 )
 
-                if triaged_records:
+                if triaged_records and (
+                    not eff["toast_only_on_critical"] or len(critical_items) > 0
+                ):
                     notifier.notify_digest_ready(
                         critical_count=len(critical_items),
                         important_count=important_count,

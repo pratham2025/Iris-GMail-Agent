@@ -141,12 +141,24 @@ Open **[http://127.0.0.1:8000](http://127.0.0.1:8000)** in your browser and clic
 
 ---
 
-## 8. Keep It Running in the Background (Windows)
+## 8. Run 24/7 Like a Desktop App (Windows Auto-Start + Tray)
 
-Because the 6-hour scheduler runs inside `app.cli serve`, keep that terminal open—or register a **Windows Task Scheduler** task on logon:
-- **Program/script:** `e:\PROJECTS\Email-Agent\.venv\Scripts\pythonw.exe` *(no console window)*
-- **Arguments:** `-m app.cli serve`
-- **Start in:** `e:\PROJECTS\Email-Agent`
+Run the one-time installer script to register **Iris** as a silent background app at Windows logon (with a system tray icon and a standalone **Iris** Desktop shortcut):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\install_autostart.ps1 -StartNow
+```
+
+What this sets up:
+- **Silent System Tray App (`pythonw.exe -m app.cli tray`)**: Starts automatically when you sign into Windows (`IrisEmailAgent` Task Scheduler job) with a tray icon next to the clock (`Open Iris`, `Open in Browser`, `Sync Mail Now`, `Quit Iris`).
+- **Desktop & Start Menu Shortcuts (`Iris.lnk`)**: Opens Iris in a standalone app window (no address bar/tabs); closing the window leaves the 6-hour agent alive in the tray.
+- **Sleep / Wake Recovery**: If your laptop sleeps past a 6-hour interval, Iris automatically runs a catch-up sync as soon as it wakes.
+- **Logs**: Background logs are written to `data/iris.log`.
+
+To remove auto-start and shortcuts later:
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\uninstall_autostart.ps1
+```
 
 ---
 
