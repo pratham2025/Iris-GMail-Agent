@@ -124,10 +124,19 @@ def open_iris_app_window(url: str) -> None:
     webbrowser.open(url)
 
 
+def _build_app_open_url(host: str, port: int) -> str:
+    """Append frontend dist build mtime so Chrome --app bypasses any cached index.html."""
+    base_url = f"http://{host}:{port}"
+    dist_index = Path(__file__).resolve().parents[2] / "frontend" / "dist" / "index.html"
+    if dist_index.exists():
+        version = int(dist_index.stat().st_mtime)
+        return f"{base_url}/?v={version}"
+    return base_url
+
+
 def ensure_background_server_and_open(settings: Settings) -> None:
     """Ensure Iris tray/server is running in the background, then open the Iris window."""
     ensure_data_dirs(settings)
-    url = f"http://{settings.host}:{settings.port}"
     if not is_server_running(settings.host, settings.port):
         python_exe = Path(sys.executable)
         pythonw = python_exe.with_name("pythonw.exe")
@@ -145,7 +154,7 @@ def ensure_background_server_and_open(settings: Settings) -> None:
             if is_server_running(settings.host, settings.port):
                 break
             time.sleep(0.3)
-    open_iris_app_window(url)
+    open_iris_app_window(_build_app_open_url(settings.host, settings.port))
 
 
 def run_tray_app(settings: Settings) -> int:
@@ -158,7 +167,7 @@ def run_tray_app(settings: Settings) -> int:
 
     if is_server_running(settings.host, settings.port):
         logger.info("Iris server already running on %s; opening app window.", url)
-        open_iris_app_window(url)
+        open_iris_app_window(_build_app_open_url(settings.host, settings.port))
         return 0
 
     config = uvicorn.Config(
@@ -180,10 +189,10 @@ def run_tray_app(settings: Settings) -> int:
         time.sleep(0.25)
 
     def on_open(icon, item) -> None:  # noqa: ARG001
-        open_iris_app_window(url)
+        open_iris_app_window(_build_app_open_url(settings.host, settings.port))
 
     def on_open_browser(icon, item) -> None:  # noqa: ARG001
-        webbrowser.open(url)
+        webbrowser.open(_build_app_open_url(settings.host, settings.port))
 
     def on_sync_now(icon, item) -> None:  # noqa: ARG001
         def _run() -> None:

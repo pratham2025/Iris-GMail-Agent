@@ -48,6 +48,10 @@ export const CATEGORY_LABELS: Record<string, { label: string; color: string }> =
   direct_human: { label: "Direct", color: "text-amber-800 bg-amber-50 border-amber-200" },
   ai_research_signal: { label: "AI Research", color: "text-violet-700 bg-violet-50 border-violet-200" },
   finance_account: { label: "Finance", color: "text-teal-700 bg-teal-50 border-teal-200" },
+  orders_deliveries: { label: "Orders & Deliveries", color: "text-orange-800 bg-orange-50 border-orange-200" },
+  bills_subscriptions: { label: "Bills & Renewals", color: "text-cyan-800 bg-cyan-50 border-cyan-200" },
+  travel_bookings: { label: "Travel & Bookings", color: "text-blue-800 bg-blue-50 border-blue-200" },
+  govt_legal: { label: "Docs & Compliance", color: "text-purple-800 bg-purple-50 border-purple-200" },
   promo_cold_outreach: { label: "Promotions", color: "text-slate-600 bg-slate-100 border-slate-200" },
   other: { label: "Other", color: "text-slate-600 bg-slate-100 border-slate-200" },
 };

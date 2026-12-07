@@ -2,10 +2,25 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import Any
 
 from app.ingestor.base import RawEmail
+
+
+EXEMPT_UNSUBSCRIBE_CATEGORIES = frozenset(
+    {
+        "ai_research_signal",
+        "github_pr_ci",
+        "orders_deliveries",
+        "bills_subscriptions",
+        "travel_bookings",
+        "finance_account",
+        "govt_legal",
+        "eng_ops_alert",
+    }
+)
 
 
 @dataclass(slots=True)
@@ -25,6 +40,15 @@ def _extract_domain(email_addr: str) -> str:
     return email_addr.split("@", 1)[1].strip().lower()
 
 
+def _keyword_matches(pattern: str, searchable: str) -> bool:
+    """Match keyword with word boundaries on alphanumeric edges to prevent substring false hits."""
+    if not pattern:
+        return False
+    prefix = r"(?<!\w)" if pattern[0].isalnum() else ""
+    suffix = r"(?!\w)" if pattern[-1].isalnum() else ""
+    return re.search(f"{prefix}{re.escape(pattern)}{suffix}", searchable) is not None
+
+
 def evaluate_stage1(email: RawEmail, rules: list[dict[str, Any]]) -> Stage1Result:
     """Score an incoming email deterministically before LLM triage."""
     score = 45
@@ -42,7 +66,10 @@ def evaluate_stage1(email: RawEmail, rules: list[dict[str, Any]]) -> Stage1Resul
         tags.append("direct_to_me")
         reasons.append("Direct recipient (+12)")
 
-    has_positive_signal_hint = False
+    has_exempt_positive_signal = False
+    has_promo_penalty = False
+    best_positive_hint: tuple[int, str] | None = None
+    first_hint: str | None = None
 
     for rule in rules:
         if not rule.get("is_active", True):
@@ -64,19 +91,30 @@ def evaluate_stage1(email: RawEmail, rules: list[dict[str, Any]]) -> Stage1Resul
                 matched = True
                 if rtype == "block_domain" and delta <= -80:
                     hard_blocked = True
-        elif rtype == "keyword_boost" and pattern and pattern in searchable:
+        elif rtype == "keyword_boost" and _keyword_matches(pattern, searchable):
             matched = True
 
         if matched:
             score += delta
             tags.append(f"{rtype}:{pattern}")
             reasons.append(f"Matched {rtype} '{pattern}' ({delta:+d})")
-            if delta > 0 and hint == "ai_research_signal":
-                has_positive_signal_hint = True
-            if hint and not category_hint:
-                category_hint = hint
+            if delta > 0 and hint in EXEMPT_UNSUBSCRIBE_CATEGORIES:
+                has_exempt_positive_signal = True
+            if delta < 0 and hint == "promo_cold_outreach":
+                has_promo_penalty = True
+            if hint:
+                if first_hint is None:
+                    first_hint = hint
+                if delta > 0 and (best_positive_hint is None or delta > best_positive_hint[0]):
+                    best_positive_hint = (delta, hint)
 
-    if email.has_unsubscribe and not has_positive_signal_hint and category_hint != "github_pr_ci":
+    category_hint = best_positive_hint[1] if best_positive_hint else first_hint
+
+    if (
+        email.has_unsubscribe
+        and not (has_exempt_positive_signal and not has_promo_penalty)
+        and category_hint != "github_pr_ci"
+    ):
         score -= 18
         tags.append("bulk_unsubscribe")
         reasons.append("Has unsubscribe/bulk marker (-18)")

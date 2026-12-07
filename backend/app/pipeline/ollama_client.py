@@ -23,6 +23,10 @@ EmailCategory = Literal[
     "ai_research_signal",
     "career_recruiting",
     "finance_account",
+    "orders_deliveries",
+    "bills_subscriptions",
+    "travel_bookings",
+    "govt_legal",
     "promo_cold_outreach",
     "other",
 ]
@@ -65,10 +69,10 @@ class DigestSummary(BaseModel):
 
 TRIAGE_SYSTEM_PROMPT = """You are an AI Email Triage Assistant built specifically for an AI Engineer.
 Your job is to classify each email accurately into one of four tiers and summarize it crisply:
-- CRITICAL (85-100): Urgent action required soon (prod incidents, GPU/API quota or billing failures, security alerts, interview scheduling, strict deadlines, urgent direct human requests).
-- IMPORTANT (60-84): Worth reading and saving (GitHub PR reviews/CI failures, engineering discussions, direct colleague emails, invoices/receipts, account notices).
+- CRITICAL (85-100): Urgent action required soon (prod incidents, GPU/API quota or billing failures, security alerts, interview scheduling, strict deadlines, urgent direct human requests, same-day delivery OTPs / failed deliveries, imminent travel check-ins).
+- IMPORTANT (60-84): Worth reading and saving (GitHub PR reviews/CI failures, engineering discussions, direct colleague emails, invoices/receipts, bank/account notices, transactional order confirmations & shipping/delivery updates under `orders_deliveries`, utility/SaaS bills & renewals under `bills_subscriptions`, flight/train/hotel itineraries under `travel_bookings`, tax/ID/official documents under `govt_legal`).
 - AI_SIGNAL (40-59): High-signal AI engineering reading (arXiv digests, Hugging Face releases, TLDR AI, The Batch, Latent Space, model/benchmark updates). Keep in AI_SIGNAL so it is curated cleanly.
-- NOT_IMPORTANT (0-39): Marketing promos, cold sales outreach, generic newsletters, social media notifications.
+- NOT_IMPORTANT (0-39): Marketing promos, e-commerce flash sales/deals/wishlist blasts, cold sales outreach, generic newsletters, social media notifications. Always separate real transactional orders/shipments (`orders_deliveries`, IMPORTANT) from shopping promos (`promo_cold_outreach`, NOT_IMPORTANT).
 
 Always return valid JSON matching the schema. Keep `tldr` factual and concise (max 2 sentences).
 Set `should_save=true` for CRITICAL, IMPORTANT, or any email with concrete action items/deadlines."""

@@ -118,8 +118,27 @@ try {
 }
 
 if ($StartNow) {
+    Write-Host "Stopping any existing Iris background process..." -ForegroundColor Cyan
+    $Existing = Get-CimInstance Win32_Process | Where-Object {
+        ($_.Name -match '^pythonw?\.exe$') -and ($_.CommandLine -match 'app\.cli\s+(tray|serve)')
+    }
+    foreach ($proc in $Existing) {
+        Stop-Process -Id $proc.ProcessId -Force -ErrorAction SilentlyContinue
+    }
+    if ($Existing) {
+        Start-Sleep -Seconds 1
+    }
+
     Write-Host "Launching Iris background tray..." -ForegroundColor Cyan
     Start-Process -FilePath $LauncherExe -ArgumentList "-m app.cli tray" -WorkingDirectory $ProjectRoot
+    for ($i = 0; $i -lt 30; $i++) {
+        Start-Sleep -Milliseconds 300
+        try {
+            $resp = Invoke-WebRequest -Uri "http://127.0.0.1:8000/api/health" -TimeoutSec 1 -UseBasicParsing
+            if ($resp.StatusCode -eq 200) { break }
+        } catch {}
+    }
+    Start-Process -FilePath $LauncherExe -ArgumentList "-m app.cli open" -WorkingDirectory $ProjectRoot
 }
 
 Write-Host "`nDone! Double-click 'Iris' on your Desktop anytime, or look for the Iris icon in your system tray." -ForegroundColor Cyan

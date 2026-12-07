@@ -5,7 +5,7 @@ from __future__ import annotations
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
@@ -61,6 +61,15 @@ def create_app(
         allow_methods=["*"],
         allow_headers=["*"],
     )
+
+    @app.middleware("http")
+    async def no_cache_spa_html(request: Request, call_next):
+        response = await call_next(request)
+        if request.url.path in ("/", "/index.html") or request.url.path.endswith(".html"):
+            response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate"
+            response.headers["Pragma"] = "no-cache"
+        return response
+
     app.include_router(api_router)
 
     frontend_dist = Path(__file__).resolve().parents[2] / "frontend" / "dist"

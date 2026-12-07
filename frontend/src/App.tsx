@@ -30,6 +30,10 @@ const SMART_LABEL_KEYS = [
   "career_recruiting",
   "direct_human",
   "finance_account",
+  "orders_deliveries",
+  "bills_subscriptions",
+  "travel_bookings",
+  "govt_legal",
 ];
 
 export default function App() {

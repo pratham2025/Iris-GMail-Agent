@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from datetime import datetime, timedelta, timezone
-from typing import Any
+from typing import Any, Callable
 
 from app.config import Settings
 from app.db.repository import EmailAgentRepository
@@ -102,6 +102,7 @@ class SyncOrchestrator:
         self._custom_ollama = ollama_client
         self._custom_notifier = notifier
         self._lock = asyncio.Lock()
+        self._on_sync_completed: list[Callable[[], None]] = []
         self.progress: dict[str, Any] = {
             "running": False,
             "phase": "idle",
@@ -109,6 +110,11 @@ class SyncOrchestrator:
             "processed": 0,
             "total": 0,
         }
+
+    def add_on_sync_completed(self, callback: Callable[[], None]) -> None:
+        """Register a callback invoked after any completed sync run."""
+        if callback not in self._on_sync_completed:
+            self._on_sync_completed.append(callback)
 
     def _effective_config(self) -> dict[str, Any]:
         return get_effective_settings(self.settings, self.repo)
@@ -333,6 +339,12 @@ class SyncOrchestrator:
                     executive_summary=digest.executive_summary,
                     highlights=digest.highlights,
                 )
+
+                for cb in self._on_sync_completed:
+                    try:
+                        cb()
+                    except Exception:
+                        logger.exception("Post-sync completion hook failed")
 
                 if triaged_records and (
                     not eff["toast_only_on_critical"] or len(critical_items) > 0
