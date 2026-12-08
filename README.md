@@ -13,6 +13,7 @@
   <img src="https://img.shields.io/badge/Playwright-Browser%20Sync-2EAD33?style=flat-square" alt="Playwright" />
   <img src="https://img.shields.io/badge/Platform-Windows%2010%2F11%20%7C%20Web-0078D4?style=flat-square" alt="Windows 10/11 | Web" />
   <img src="https://img.shields.io/badge/License-MIT-green?style=flat-square" alt="MIT License" />
+  <a href="https://buymeacoffee.com/pratham2025"><img src="https://img.shields.io/badge/Buy%20Me%20a%20Coffee-pratham2025-FFDD00?style=flat-square&logo=buy-me-a-coffee&logoColor=black" alt="Buy Me a Coffee" /></a>
 </p>
 
 <p>
@@ -264,3 +265,13 @@ npm --prefix frontend run build
 ## 🤝 Contributing & License
 
 Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md). Licensed under the [MIT License](LICENSE).
+
+---
+
+## ☕ Support
+
+If Iris saves you time and keeps your inbox noise-free, consider supporting its development:
+
+<a href="https://buymeacoffee.com/pratham2025" target="_blank">
+  <img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me A Coffee" height="42" />
+</a>
