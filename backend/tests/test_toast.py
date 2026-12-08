@@ -42,6 +42,7 @@ def test_toast_notifier_wait_uses_windows_dispatcher(monkeypatch) -> None:
         )
         return True
 
+    monkeypatch.setattr("app.notifications.toast.sys.platform", "win32")
     monkeypatch.setattr("app.notifications.toast._dispatch_windows_toast", fake_dispatch)
     notifier = ToastNotifier(enabled=True, dashboard_url="http://127.0.0.1:8000")
     assert notifier.send("Test Title", "Test Message", wait=True) is True
@@ -52,3 +53,6 @@ def test_toast_notifier_wait_uses_windows_dispatcher(monkeypatch) -> None:
 
     monkeypatch.setattr("app.notifications.toast._dispatch_windows_toast", lambda **kwargs: False)
     assert notifier.send("Fail Title", "Fail Message", wait=True) is False
+
+    monkeypatch.setattr("app.notifications.toast.sys.platform", "linux")
+    assert notifier.send("Linux Skip", "Should skip safely", wait=True) is False
