@@ -41,7 +41,7 @@ Ensure the following tools are installed on your machine:
 
 ## 3. Install Backend Dependencies
 
-From the project root (`e:\PROJECTS\Email-Agent`):
+From the project root (`Email-Agent`):
 
 ```powershell
 # Create and activate a virtual environment

@@ -5,8 +5,9 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "ai-email-agent"
 version = "0.1.0"
-description = "Local AI-Engineer Gmail triage, 6-hour digest, and dashboard agent powered by Ollama and Playwright."
+description = "Local Gmail triage, 6-hour digest, and desktop dashboard powered by Ollama and Playwright."
 readme = "README.md"
+license = { text = "MIT" }
 requires-python = ">=3.11"
 dependencies = [
     "fastapi>=0.115.0",
@@ -16,7 +17,7 @@ dependencies = [
     "ollama>=0.4.0",
     "apscheduler>=3.10.4",
     "playwright>=1.48.0",
-    "winotify>=1.1.0",
+    "winotify>=1.1.0; sys_platform == 'win32'",
     "httpx>=0.27.0",
     "beautifulsoup4>=4.12.3",
     "pystray>=0.19.5",

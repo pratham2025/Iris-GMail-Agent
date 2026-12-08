@@ -10,7 +10,7 @@ from app.pipeline.rules_filter import evaluate_stage1, fallback_triage_from_stag
 
 def test_clean_email_body_strips_reply_chains() -> None:
     raw = (
-        "Hey Prathmesh,\n\n"
+        "Hey Alex,\n\n"
         "Please review PR #412 before 5 PM today. The GPU quota check is failing in staging.\n\n"
         "On Mon, Nov 30, 2026 at 10:00 AM Alice wrote:\n"
         "> Old quoted thread content that should be stripped."

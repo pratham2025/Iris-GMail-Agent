@@ -9,5 +9,6 @@ frontend/dist/
 *.db
 *.db-wal
 *.db-shm
+*.tsbuildinfo
 
 *.egg-info/

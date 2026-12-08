@@ -229,7 +229,7 @@ export function GmailThreadList({
           <p className="mt-1 text-xs text-slate-500">
             {quickFilter !== "all"
               ? "Switch back to All or try another tab."
-              : "Click Sync Mail or Scan Top 200 to inspect your inbox."}
+              : "Click Sync Mail to inspect your inbox."}
           </p>
         </div>
       ) : (

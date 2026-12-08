@@ -11,6 +11,8 @@
   <img src="https://img.shields.io/badge/React-TypeScript%20%2B%20Tailwind-38BDF8?style=flat-square&logo=react&logoColor=white" alt="React + Tailwind" />
   <img src="https://img.shields.io/badge/SQLite-FTS5%20Search-003B57?style=flat-square&logo=sqlite&logoColor=white" alt="SQLite FTS5" />
   <img src="https://img.shields.io/badge/Playwright-Browser%20Sync-2EAD33?style=flat-square" alt="Playwright" />
+  <img src="https://img.shields.io/badge/Platform-Windows%2010%2F11%20%7C%20Web-0078D4?style=flat-square" alt="Windows 10/11 | Web" />
+  <img src="https://img.shields.io/badge/License-MIT-green?style=flat-square" alt="MIT License" />
 </p>
 
 <p>
@@ -254,3 +256,11 @@ powershell -ExecutionPolicy Bypass -File .\scripts\uninstall_autostart.ps1
 # Frontend TypeScript check & production build
 npm --prefix frontend run build
 ```
+
+> **Platform note:** The core FastAPI dashboard, Playwright Gmail ingestor, and `serve` / `sync-now` commands run cross-platform, while the system tray host (`tray`), native desktop toasts, and `scripts/install_autostart.ps1` target **Windows 10/11**.
+
+---
+
+## 🤝 Contributing & License
+
+Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md). Licensed under the [MIT License](LICENSE).

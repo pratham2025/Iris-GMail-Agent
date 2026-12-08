@@ -1,1 +1,0 @@
-{"root":["./src/app.tsx","./src/main.tsx","./src/types.ts","./src/api/client.ts","./src/components/emailhtmlcanvas.tsx","./src/components/gmailbriefingbanner.tsx","./src/components/gmailthreadlist.tsx","./src/components/gmailthreadview.tsx","./src/components/irislogo.tsx","./src/components/settingsrules.tsx","./src/utils/formatting.tsx"],"version":"5.9.3"}

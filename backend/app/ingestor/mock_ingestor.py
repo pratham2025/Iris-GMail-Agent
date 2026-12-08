@@ -57,7 +57,7 @@ class MockEmailIngestor(BaseEmailIngestor):
                 sender_email="notifications@github.com",
                 subject="[ai-infra/rag-engine] Review requested: Fix Qwen3.5 streaming parser (#412)",
                 received_at=(now - timedelta(hours=1, minutes=20)).isoformat(),
-                snippet="@prathmesh requested your review on #412...",
+                snippet="@alex requested your review on #412...",
                 body_text=(
                     "A teammate requested your review on PR #412 in ai-infra/rag-engine.\n"
                     "Changes: fixes structured JSON chunk reassembly during Ollama streaming and adds unit tests.\n"
@@ -74,9 +74,9 @@ class MockEmailIngestor(BaseEmailIngestor):
                 sender_email="maya.lin@recruiting-example.com",
                 subject="Interview availability this week — Senior Applied AI Engineer",
                 received_at=(now - timedelta(hours=2, minutes=15)).isoformat(),
-                snippet="Hi Prathmesh, we'd love to schedule your 45-min technical architecture screen...",
+                snippet="Hi Alex, we'd love to schedule your 45-min technical architecture screen...",
                 body_text=(
-                    "Hi Prathmesh,\n\n"
+                    "Hi Alex,\n\n"
                     "Thank you for applying for the Senior Applied AI Engineer role. "
                     "Could you share two 45-minute slots on Thursday or Friday afternoon IST for the architecture screen? "
                     "Please reply by tomorrow 5 PM."

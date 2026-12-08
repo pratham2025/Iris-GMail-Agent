@@ -7,6 +7,7 @@ from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.api.routes import router as api_router
@@ -75,6 +76,16 @@ def create_app(
     frontend_dist = Path(__file__).resolve().parents[2] / "frontend" / "dist"
     if frontend_dist.exists():
         app.mount("/", StaticFiles(directory=str(frontend_dist), html=True), name="frontend")
+    else:
+        @app.get("/", response_class=HTMLResponse)
+        async def frontend_not_built() -> HTMLResponse:
+            return HTMLResponse(
+                "<h2>Iris frontend bundle not built yet.</h2>"
+                "<p>Run <code>npm --prefix frontend install && npm --prefix frontend run build</code> "
+                "from the repository root, then refresh this page.</p>"
+                "<p>REST API docs are available at <a href='/docs'>/docs</a>.</p>",
+                status_code=200,
+            )
 
     return app
 
