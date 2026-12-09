@@ -75,8 +75,17 @@ export function SettingsRules({ health, onRefresh }: SettingsRulesProps) {
   const [criticalThreshold, setCriticalThreshold] = useState(85);
   const [importantThreshold, setImportantThreshold] = useState(60);
 
+  const [dirty, setDirty] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [savedMsg, setSavedMsg] = useState("");
+  const [saveError, setSaveError] = useState("");
+  const [testingToast, setTestingToast] = useState(false);
   const [toastStatus, setToastStatus] = useState("");
+  const [addingRule, setAddingRule] = useState(false);
+  const [ruleStatus, setRuleStatus] = useState("");
+  const [ruleError, setRuleError] = useState("");
+  const [deletingRuleId, setDeletingRuleId] = useState<number | null>(null);
+  const [clearingFeedback, setClearingFeedback] = useState(false);
 
   const loadRulesAndFeedback = async () => {
     const [rulesRes, fbRes] = await Promise.all([api.listRules(), api.listFeedback(10)]);
@@ -85,10 +94,13 @@ export function SettingsRules({ health, onRefresh }: SettingsRulesProps) {
   };
 
   useEffect(() => {
-    loadRulesAndFeedback();
+    loadRulesAndFeedback().catch((err) =>
+      setRuleError(`Failed to load rules: ${(err as Error).message}`)
+    );
   }, []);
 
   useEffect(() => {
+    if (dirty) return;
     const s = health?.settings;
     if (s) {
       setModelName(s.ollama_model);
@@ -109,7 +121,7 @@ export function SettingsRules({ health, onRefresh }: SettingsRulesProps) {
       setIntervalHours(health.sync_interval_hours);
       setToastEnabled(health.enable_toast_notifications);
     }
-  }, [health]);
+  }, [health, dirty]);
 
   const installedModels = health?.ollama.installed_models || [];
   const isInstalled = (tag: string) =>
@@ -117,61 +129,124 @@ export function SettingsRules({ health, onRefresh }: SettingsRulesProps) {
 
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
-    await api.updateSettings({
-      ollama_model: modelName.trim(),
-      ollama_num_ctx: Number(numCtx),
-      ollama_temperature: Number(temperature),
-      sync_interval_hours: Number(intervalHours),
-      gmail_search_window_hours: Number(windowHours),
-      max_emails_per_sync: Number(maxEmails),
-      headless_scrape: headlessScrape,
-      browser_channel: browserChannel,
-      enable_toast_notifications: toastEnabled,
-      toast_only_on_critical: toastCriticalOnly,
-      auto_save_ai_signal: autoSaveSignal,
-      critical_threshold: Number(criticalThreshold),
-      important_threshold: Number(importantThreshold),
-    });
-    await onRefresh();
-    setSavedMsg("All settings saved.");
-    setTimeout(() => setSavedMsg(""), 2500);
+    setSaveError("");
+    setSavedMsg("");
+    if (!modelName.trim()) {
+      setSaveError("Active Ollama Model Tag cannot be empty.");
+      return;
+    }
+    if (Number(importantThreshold) > Number(criticalThreshold)) {
+      setSaveError("Important threshold must be less than or equal to Critical threshold.");
+      return;
+    }
+    setSaving(true);
+    try {
+      await api.updateSettings({
+        ollama_model: modelName.trim(),
+        ollama_num_ctx: Number(numCtx),
+        ollama_temperature: Number(temperature),
+        sync_interval_hours: Number(intervalHours),
+        gmail_search_window_hours: Number(windowHours),
+        max_emails_per_sync: Number(maxEmails),
+        headless_scrape: headlessScrape,
+        browser_channel: browserChannel,
+        enable_toast_notifications: toastEnabled,
+        toast_only_on_critical: toastCriticalOnly,
+        auto_save_ai_signal: autoSaveSignal,
+        critical_threshold: Number(criticalThreshold),
+        important_threshold: Number(importantThreshold),
+      });
+      setDirty(false);
+      await onRefresh();
+      setSavedMsg("All settings saved.");
+      setTimeout(() => setSavedMsg(""), 2500);
+    } catch (err) {
+      setSaveError(`Could not save settings: ${(err as Error).message}`);
+    } finally {
+      setSaving(false);
+    }
   };
 
   const handleTestToast = async () => {
-    const res = await api.sendTestNotification();
-    setToastStatus(res.sent ? "Test notification sent!" : "Toast skipped on this platform.");
-    setTimeout(() => setToastStatus(""), 3000);
+    setTestingToast(true);
+    setToastStatus("");
+    try {
+      const res = await api.sendTestNotification();
+      setToastStatus(res.sent ? "Test notification sent!" : "Toast skipped on this platform.");
+      setTimeout(() => setToastStatus(""), 3000);
+    } catch (err) {
+      setToastStatus(`Toast failed: ${(err as Error).message}`);
+    } finally {
+      setTestingToast(false);
+    }
   };
 
   const handleAddRule = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!pattern.trim()) return;
-    await api.createRule({
-      rule_type: ruleType,
-      pattern: pattern.trim(),
-      score_delta: Number(scoreDelta),
-      category_hint: categoryHint || null,
-      description: description.trim(),
-    });
-    setPattern("");
-    setCategoryHint("");
-    setDescription("");
-    await loadRulesAndFeedback();
+    setRuleError("");
+    setRuleStatus("");
+    if (!pattern.trim()) {
+      setRuleError("Enter a sender email, domain, or keyword pattern first.");
+      return;
+    }
+    setAddingRule(true);
+    try {
+      await api.createRule({
+        rule_type: ruleType,
+        pattern: pattern.trim(),
+        score_delta: Number(scoreDelta),
+        category_hint: categoryHint || null,
+        description: description.trim(),
+      });
+      setPattern("");
+      setCategoryHint("");
+      setDescription("");
+      await loadRulesAndFeedback();
+      setRuleStatus("Rule saved.");
+      setTimeout(() => setRuleStatus(""), 2500);
+    } catch (err) {
+      setRuleError(`Could not add rule: ${(err as Error).message}`);
+    } finally {
+      setAddingRule(false);
+    }
   };
 
   const handleDeleteRule = async (id: number) => {
-    await api.deleteRule(id);
-    await loadRulesAndFeedback();
+    setRuleError("");
+    setDeletingRuleId(id);
+    try {
+      await api.deleteRule(id);
+      await loadRulesAndFeedback();
+    } catch (err) {
+      setRuleError(`Could not delete rule: ${(err as Error).message}`);
+    } finally {
+      setDeletingRuleId(null);
+    }
   };
 
   const handleClearFeedback = async () => {
-    await api.clearFeedback();
-    await loadRulesAndFeedback();
+    setRuleError("");
+    setClearingFeedback(true);
+    try {
+      await api.clearFeedback();
+      await loadRulesAndFeedback();
+    } catch (err) {
+      setRuleError(`Could not clear feedback memory: ${(err as Error).message}`);
+    } finally {
+      setClearingFeedback(false);
+    }
   };
 
   return (
     <div className="space-y-6">
-      <form onSubmit={handleSaveSettings} className="space-y-5">
+      <form
+        onSubmit={handleSaveSettings}
+        onChange={() => {
+          setDirty(true);
+          setSaveError("");
+        }}
+        className="space-y-5"
+      >
         {/* 1. Schedule & Gmail Browser Settings */}
         <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -185,7 +260,11 @@ export function SettingsRules({ health, onRefresh }: SettingsRulesProps) {
                 <button
                   type="button"
                   key={hrs}
-                  onClick={() => setIntervalHours(hrs)}
+                  onClick={() => {
+                    setIntervalHours(hrs);
+                    setDirty(true);
+                    setSaveError("");
+                  }}
                   className={`rounded-lg border px-2 py-1 text-[11px] font-semibold tabular-nums transition ${
                     intervalHours === hrs
                       ? "border-blue-400 bg-blue-50 text-[#0B57D0]"
@@ -203,7 +282,7 @@ export function SettingsRules({ health, onRefresh }: SettingsRulesProps) {
               <span className="font-medium">Sync Interval (Hours)</span>
               <input
                 type="number"
-                step="0.5"
+                step="any"
                 min="0.25"
                 max="168"
                 value={intervalHours}
@@ -281,7 +360,11 @@ export function SettingsRules({ health, onRefresh }: SettingsRulesProps) {
                 <button
                   type="button"
                   key={preset.tag}
-                  onClick={() => setModelName(preset.tag)}
+                  onClick={() => {
+                    setModelName(preset.tag);
+                    setDirty(true);
+                    setSaveError("");
+                  }}
                   className={`rounded-xl border p-3.5 text-left transition ${
                     selected
                       ? "border-blue-500 bg-blue-50/60"
@@ -396,14 +479,23 @@ export function SettingsRules({ health, onRefresh }: SettingsRulesProps) {
             </div>
 
             <div className="flex items-center gap-2">
-              {toastStatus && <span className="text-xs font-medium text-emerald-700">{toastStatus}</span>}
+              {toastStatus && (
+                <span
+                  className={`text-xs font-medium ${
+                    toastStatus.startsWith("Toast failed") ? "text-rose-600" : "text-emerald-700"
+                  }`}
+                >
+                  {toastStatus}
+                </span>
+              )}
               <button
                 type="button"
+                disabled={testingToast}
                 onClick={handleTestToast}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-[#F8FAFC] px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-100"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-[#F8FAFC] px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-100 disabled:opacity-60"
               >
                 <Send className="h-3.5 w-3.5 text-[#0B57D0]" />
-                <span>Send Test Toast</span>
+                <span>{testingToast ? "Sending..." : "Send Test Toast"}</span>
               </button>
             </div>
           </div>
@@ -433,15 +525,20 @@ export function SettingsRules({ health, onRefresh }: SettingsRulesProps) {
         </section>
 
         {/* Save Bar */}
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <button
             type="submit"
-            className="inline-flex items-center gap-2 rounded-xl bg-[#0B57D0] px-5 py-2.5 text-xs font-semibold text-white shadow-sm transition hover:bg-blue-700"
+            disabled={saving}
+            className="inline-flex items-center gap-2 rounded-xl bg-[#0B57D0] px-5 py-2.5 text-xs font-semibold text-white shadow-sm transition hover:bg-blue-700 disabled:opacity-60"
           >
             <Sliders className="h-3.5 w-3.5" />
-            <span>Save All Settings</span>
+            <span>{saving ? "Saving..." : "Save All Settings"}</span>
           </button>
+          {dirty && !saving && !savedMsg && (
+            <span className="text-xs font-medium text-amber-700">Unsaved changes</span>
+          )}
           {savedMsg && <span className="text-xs font-semibold text-emerald-700">{savedMsg}</span>}
+          {saveError && <span className="text-xs font-semibold text-rose-600">{saveError}</span>}
         </div>
       </form>
 
@@ -528,12 +625,20 @@ export function SettingsRules({ health, onRefresh }: SettingsRulesProps) {
 
           <button
             type="submit"
-            className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-slate-100 px-3 py-2 text-xs font-semibold text-slate-800 transition hover:bg-slate-200"
+            disabled={addingRule}
+            className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-slate-100 px-3 py-2 text-xs font-semibold text-slate-800 transition hover:bg-slate-200 disabled:opacity-60"
           >
             <Plus className="h-3.5 w-3.5" />
-            Add Rule
+            {addingRule ? "Adding..." : "Add Rule"}
           </button>
         </form>
+
+        {(ruleError || ruleStatus) && (
+          <div className="text-xs font-semibold">
+            {ruleError && <span className="text-rose-600">{ruleError}</span>}
+            {ruleStatus && <span className="text-emerald-700">{ruleStatus}</span>}
+          </div>
+        )}
 
         <div className="divide-y divide-slate-200/80 overflow-hidden rounded-xl border border-slate-200 bg-[#F8FAFC]">
           {rules.map((rule) => {
@@ -563,8 +668,10 @@ export function SettingsRules({ health, onRefresh }: SettingsRulesProps) {
                 </div>
 
                 <button
+                  type="button"
+                  disabled={deletingRuleId === rule.id}
                   onClick={() => handleDeleteRule(rule.id)}
-                  className="rounded-lg p-1 text-slate-400 transition hover:bg-rose-50 hover:text-rose-600"
+                  className="rounded-lg p-1 text-slate-400 transition hover:bg-rose-50 hover:text-rose-600 disabled:opacity-40"
                   title="Delete rule"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
@@ -586,10 +693,11 @@ export function SettingsRules({ health, onRefresh }: SettingsRulesProps) {
           {feedback.length > 0 && (
             <button
               type="button"
+              disabled={clearingFeedback}
               onClick={handleClearFeedback}
-              className="rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-600 transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700"
+              className="rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-600 transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700 disabled:opacity-50"
             >
-              Clear Memory
+              {clearingFeedback ? "Clearing..." : "Clear Memory"}
             </button>
           )}
         </div>
