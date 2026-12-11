@@ -119,7 +119,7 @@ export function GmailThreadList({
   return (
     <div className="flex flex-1 flex-col">
       {/* Unified Compact Tabs + Quick Filter + Pager Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/80 bg-white px-3 pt-1">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/80 bg-white/55 px-3 pt-1">
         {showCategoryTabs ? (
           <div className="flex items-center gap-1">
             {subTabs.map((t) => {

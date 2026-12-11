@@ -95,4 +95,27 @@ export const api = {
       method: "PATCH",
       body: JSON.stringify(payload),
     }),
+
+  synthesizeSpeech: async (text: string, voice: string): Promise<Blob> => {
+    const res = await fetch("/api/tts", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text, voice, rate: "+4%" }),
+    });
+    if (!res.ok) {
+      throw new Error(`TTS HTTP ${res.status}`);
+    }
+    return res.blob();
+  },
+
+  getCompanionBriefing: (name: string, refresh = false) =>
+    request<import("../types").CompanionBriefingResponse>(
+      `/api/companion/briefing?name=${encodeURIComponent(name)}&refresh=${refresh}`
+    ),
+
+  askCompanion: (question: string, name: string) =>
+    request<import("../types").CompanionAskResponse>("/api/companion/ask", {
+      method: "POST",
+      body: JSON.stringify({ question, name }),
+    }),
 };

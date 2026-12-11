@@ -40,8 +40,16 @@ def configure_background_logging(log_path: Path) -> None:
 
 
 def create_iris_pil_image(size: int = 128):
-    """Draw the Iris eye/aperture emblem into a crisp RGBA Pillow image."""
+    """Load the cropped Iris emblem PNG (fallback to vector emblem if missing)."""
     from PIL import Image, ImageDraw
+
+    logo_png = Path(__file__).resolve().parents[2] / "frontend" / "public" / "iris-logo.png"
+    if logo_png.exists():
+        with Image.open(logo_png) as src:
+            img = src.convert("RGBA")
+            if img.size != (size, size):
+                img = img.resize((size, size), Image.Resampling.LANCZOS)
+            return img
 
     img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
     draw = ImageDraw.Draw(img)

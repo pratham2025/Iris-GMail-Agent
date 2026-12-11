@@ -38,6 +38,8 @@ def main(argv: list[str] | None = None) -> int:
     ico_parser = sub.add_parser("export-icon", help="Export the Iris .ico file for shortcuts.")
     ico_parser.add_argument("--out", default="data/iris.ico")
 
+    sub.add_parser("setup-voice", help="Download local offline Kokoro-ONNX female voice models.")
+
     args = parser.parse_args(argv)
     settings = Settings()
     ensure_data_dirs(settings)
@@ -88,6 +90,13 @@ def main(argv: list[str] | None = None) -> int:
 
         out_path = export_iris_ico(Path(args.out))
         print(f"Exported Iris icon to {out_path}")
+        return 0
+
+    if args.command == "setup-voice":
+        from app.tts.kokoro_service import download_kokoro_assets
+
+        model_path, voices_path = download_kokoro_assets(settings.tts_dir)
+        print(f"Kokoro offline female voice ready:\n  model:  {model_path}\n  voices: {voices_path}")
         return 0
 
     return 1

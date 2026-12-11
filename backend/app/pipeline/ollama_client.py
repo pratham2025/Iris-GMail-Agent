@@ -67,6 +67,37 @@ class DigestSummary(BaseModel):
     )
 
 
+class CompanionBriefing(BaseModel):
+    """Warm spoken greeting and summary generated for the flying companion."""
+
+    spoken_greeting: str = Field(
+        ...,
+        description="Warm 1-sentence greeting tailored to time of day and user name.",
+    )
+    spoken_summary: str = Field(
+        ...,
+        description="Conversational 2-3 sentence spoken catch-up covering the latest 2 emails.",
+    )
+
+
+class CompanionAnswer(BaseModel):
+    """Conversational answer to a user's inbox question."""
+
+    answer: str = Field(
+        ...,
+        description="Friendly 1-3 sentence spoken answer grounded strictly in the provided emails.",
+    )
+    referenced_email_ids: list[int] = Field(
+        default_factory=list,
+        description="IDs of emails referenced in the answer.",
+    )
+
+
+COMPANION_SYSTEM_PROMPT = """You are Iris, a warm, friendly, helpful personal assistant speaking aloud to the user.
+Write natural spoken English only: no markdown asterisks, no bullet characters, no URLs, no brackets, and no raw email addresses.
+Keep sentences smooth, upbeat, and concise so a female text-to-speech voice reads them naturally."""
+
+
 TRIAGE_SYSTEM_PROMPT = """You are an AI Email Triage Assistant built specifically for an AI Engineer.
 Your job is to classify each email accurately into one of four tiers and summarize it crisply:
 - CRITICAL (85-100): Urgent action required soon (prod incidents, GPU/API quota or billing failures, security alerts, interview scheduling, strict deadlines, urgent direct human requests, same-day delivery OTPs / failed deliveries, imminent travel check-ins).
@@ -257,3 +288,118 @@ class OllamaPipelineClient:
             schema=DigestSummary.model_json_schema(),
         )
         return DigestSummary.model_validate_json(raw_json)
+
+    async def generate_companion_briefing(
+        self,
+        *,
+        user_name: str,
+        time_of_day: str,
+        latest_emails: list[dict[str, Any]],
+        counts: dict[str, int],
+    ) -> CompanionBriefing:
+        """Have Qwen write a warm, natural spoken greeting + 2-mail catch-up."""
+        if not latest_emails:
+            return build_deterministic_companion_briefing(
+                user_name=user_name,
+                time_of_day=time_of_day,
+                latest_emails=[],
+                counts=counts,
+            )
+
+        email_lines: list[str] = []
+        for idx, em in enumerate(latest_emails[:2], start=1):
+            sender = (em.get("sender_name") or em.get("sender_email") or "Someone").strip()
+            actions = ", ".join(
+                a.get("task", "") for a in (em.get("action_items") or []) if a.get("task")
+            )
+            action_note = f" | Action: {actions}" if actions else ""
+            email_lines.append(
+                f"Mail {idx}: From {sender} | Subject: {em.get('subject', '')} | "
+                f"Tier: {em.get('importance_tier', '')} | Summary: {em.get('tldr') or em.get('snippet', '')}{action_note}"
+            )
+
+        user_prompt = (
+            f"User name: {user_name}\n"
+            f"Time of day: {time_of_day}\n"
+            f"Inbox counts: {counts.get('primary', 0)} important, {counts.get('ai_signal', 0)} AI radar, "
+            f"{counts.get('filtered', 0)} filtered noise.\n\n"
+            "Latest 2 emails to summarize warmly:\n" + "\n".join(email_lines) + "\n\n"
+            "Write `spoken_greeting` (ask how they are and wish them well for the time of day) and "
+            "`spoken_summary` (summarize both emails warmly as if speaking to a friend)."
+        )
+        raw_json = await self._chat_structured(
+            system_prompt=COMPANION_SYSTEM_PROMPT,
+            user_prompt=user_prompt,
+            schema=CompanionBriefing.model_json_schema(),
+        )
+        return CompanionBriefing.model_validate_json(raw_json)
+
+    async def answer_companion_question(
+        self,
+        *,
+        user_name: str,
+        question: str,
+        matching_emails: list[dict[str, Any]],
+    ) -> CompanionAnswer:
+        """Use Qwen to answer an inbox question grounded in retrieved emails."""
+        if not matching_emails:
+            return CompanionAnswer(
+                answer=f"I couldn't find any emails matching that right now, {user_name}.",
+                referenced_email_ids=[],
+            )
+
+        valid_ids = {int(em["id"]) for em in matching_emails if em.get("id") is not None}
+        context_lines = [
+            f"[ID {em['id']}] From: {em.get('sender_name') or em.get('sender_email')} | "
+            f"Subject: {em.get('subject')} | Received: {em.get('received_at')} | "
+            f"Summary: {em.get('tldr') or em.get('snippet') or ''}"
+            for em in matching_emails[:8]
+        ]
+        user_prompt = (
+            f"User ({user_name}) asked: {question}\n\n"
+            "Relevant emails:\n" + "\n".join(context_lines) + "\n\n"
+            "Answer warmly in 1-3 spoken sentences using only facts from those emails, "
+            "and list their numeric IDs in `referenced_email_ids`."
+        )
+        raw_json = await self._chat_structured(
+            system_prompt=COMPANION_SYSTEM_PROMPT,
+            user_prompt=user_prompt,
+            schema=CompanionAnswer.model_json_schema(),
+        )
+        parsed = CompanionAnswer.model_validate_json(raw_json)
+        parsed.referenced_email_ids = [eid for eid in parsed.referenced_email_ids if eid in valid_ids]
+        return parsed
+
+
+def build_deterministic_companion_briefing(
+    *,
+    user_name: str,
+    time_of_day: str,
+    latest_emails: list[dict[str, Any]],
+    counts: dict[str, int],
+) -> CompanionBriefing:
+    """Fallback spoken greeting + summary when Ollama is offline."""
+    greetings = {
+        "morning": f"Good morning, {user_name}! How are you? I hope your day is off to a great start!",
+        "afternoon": f"Good afternoon, {user_name}! How are you doing? Hope your day is going well!",
+        "evening": f"Good evening, {user_name}! How are you? I hope your day has gone well!",
+        "night": f"Hey {user_name}! Hope your day went well. Here's a quick catch-up for you!",
+    }
+    spoken_greeting = greetings.get(time_of_day, greetings["evening"])
+    if not latest_emails:
+        return CompanionBriefing(
+            spoken_greeting=spoken_greeting,
+            spoken_summary="Everything looks quiet in your inbox right now. Hit Sync Mail whenever you'd like me to check for new messages.",
+        )
+
+    parts = []
+    for idx, em in enumerate(latest_emails[:2]):
+        sender = (em.get("sender_name") or em.get("sender_email") or "Someone").strip()
+        summary = (em.get("tldr") or em.get("snippet") or em.get("subject") or "").strip()
+        lead = "First" if idx == 0 else "And next"
+        parts.append(f"{lead}, {sender} sent a note about {em.get('subject', 'an update')}. {summary}")
+
+    spoken_summary = (
+        f"You have {counts.get('primary', 0)} important updates. " + " ".join(parts)
+    )
+    return CompanionBriefing(spoken_greeting=spoken_greeting, spoken_summary=spoken_summary)

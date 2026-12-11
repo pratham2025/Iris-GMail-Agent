@@ -60,20 +60,38 @@ export function SettingsRules({ health, onRefresh }: SettingsRulesProps) {
   const [categoryHint, setCategoryHint] = useState("");
   const [description, setDescription] = useState("");
 
-  // Effective runtime settings
-  const [modelName, setModelName] = useState("qwen3.5:4b");
-  const [numCtx, setNumCtx] = useState(4096);
-  const [temperature, setTemperature] = useState(0.1);
-  const [intervalHours, setIntervalHours] = useState(6);
-  const [windowHours, setWindowHours] = useState(24);
-  const [maxEmails, setMaxEmails] = useState(40);
-  const [headlessScrape, setHeadlessScrape] = useState(true);
-  const [browserChannel, setBrowserChannel] = useState<"chrome" | "msedge" | "chromium">("chrome");
-  const [toastEnabled, setToastEnabled] = useState(true);
-  const [toastCriticalOnly, setToastCriticalOnly] = useState(false);
-  const [autoSaveSignal, setAutoSaveSignal] = useState(false);
-  const [criticalThreshold, setCriticalThreshold] = useState(85);
-  const [importantThreshold, setImportantThreshold] = useState(60);
+  // Effective runtime settings (hydrate immediately from health if already loaded)
+  const [modelName, setModelName] = useState(
+    () => health?.settings?.ollama_model ?? health?.ollama.active_model ?? "qwen3.5:4b"
+  );
+  const [numCtx, setNumCtx] = useState(() => health?.settings?.ollama_num_ctx ?? 4096);
+  const [temperature, setTemperature] = useState(() => health?.settings?.ollama_temperature ?? 0.1);
+  const [intervalHours, setIntervalHours] = useState(
+    () => health?.settings?.sync_interval_hours ?? health?.sync_interval_hours ?? 6
+  );
+  const [windowHours, setWindowHours] = useState(
+    () => health?.settings?.gmail_search_window_hours ?? 24
+  );
+  const [maxEmails, setMaxEmails] = useState(() => health?.settings?.max_emails_per_sync ?? 40);
+  const [headlessScrape, setHeadlessScrape] = useState(() => health?.settings?.headless_scrape ?? true);
+  const [browserChannel, setBrowserChannel] = useState<"chrome" | "msedge" | "chromium">(
+    () => health?.settings?.browser_channel ?? "chrome"
+  );
+  const [toastEnabled, setToastEnabled] = useState(
+    () => health?.settings?.enable_toast_notifications ?? health?.enable_toast_notifications ?? true
+  );
+  const [toastCriticalOnly, setToastCriticalOnly] = useState(
+    () => health?.settings?.toast_only_on_critical ?? false
+  );
+  const [autoSaveSignal, setAutoSaveSignal] = useState(
+    () => health?.settings?.auto_save_ai_signal ?? false
+  );
+  const [criticalThreshold, setCriticalThreshold] = useState(
+    () => health?.settings?.critical_threshold ?? 85
+  );
+  const [importantThreshold, setImportantThreshold] = useState(
+    () => health?.settings?.important_threshold ?? 60
+  );
 
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -238,7 +256,7 @@ export function SettingsRules({ health, onRefresh }: SettingsRulesProps) {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 pb-24">
       <form
         onSubmit={handleSaveSettings}
         onChange={() => {

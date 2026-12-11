@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable
@@ -13,7 +14,11 @@ from app.ingestor.base import BaseEmailIngestor, NeedsLoginError, RawEmail
 from app.ingestor.gmail_playwright import PlaywrightGmailIngestor
 from app.ingestor.mock_ingestor import MockEmailIngestor
 from app.notifications.toast import ToastNotifier
-from app.pipeline.ollama_client import DigestSummary, OllamaPipelineClient
+from app.pipeline.ollama_client import (
+    DigestSummary,
+    OllamaPipelineClient,
+    build_deterministic_companion_briefing,
+)
 from app.pipeline.rules_filter import evaluate_stage1, fallback_triage_from_stage1
 
 logger = logging.getLogger(__name__)
@@ -37,6 +42,66 @@ def build_deterministic_digest(triaged_emails: list[dict[str, Any]], window_hour
         f"{len(sig)} AI Signal, {len(noise)} Filtered)."
     )
     return DigestSummary(executive_summary=summary, highlights=highlights)
+
+
+def current_time_bucket() -> str:
+    """Return local morning/afternoon/evening/night bucket for companion greetings."""
+    hour = datetime.now().astimezone().hour
+    if 5 <= hour < 12:
+        return "morning"
+    if 12 <= hour < 17:
+        return "afternoon"
+    if 17 <= hour < 22:
+        return "evening"
+    return "night"
+
+
+async def build_and_cache_companion_briefing(
+    *,
+    repo: EmailAgentRepository,
+    ollama_client: OllamaPipelineClient,
+    user_name: str = "Bosco",
+    latest_sync_run_id: int | None = None,
+) -> dict[str, Any]:
+    """Ask Qwen to compose a warm spoken greeting + 2-mail catch-up (with fallback) and cache it."""
+    recent = repo.list_emails(limit=25)
+    meaningful = [e for e in recent if e.get("importance_tier") != "NOT_IMPORTANT"]
+    latest_two = (meaningful or recent)[:2]
+    raw_stats = repo.get_dashboard_stats()
+    counts = {
+        "primary": raw_stats.get("critical_count", 0) + raw_stats.get("important_count", 0),
+        "ai_signal": raw_stats.get("ai_signal_count", 0),
+        "filtered": raw_stats.get("filtered_count", 0),
+    }
+    bucket = current_time_bucket()
+    used_qwen = False
+    try:
+        res = await ollama_client.generate_companion_briefing(
+            user_name=user_name,
+            time_of_day=bucket,
+            latest_emails=latest_two,
+            counts=counts,
+        )
+        used_qwen = True
+    except Exception as exc:
+        logger.debug("Companion briefing Qwen fallback triggered: %s", exc)
+        res = build_deterministic_companion_briefing(
+            user_name=user_name,
+            time_of_day=bucket,
+            latest_emails=latest_two,
+            counts=counts,
+        )
+
+    payload = {
+        "spoken_greeting": res.spoken_greeting,
+        "spoken_summary": res.spoken_summary,
+        "time_of_day": bucket,
+        "user_name": user_name,
+        "sync_run_id": latest_sync_run_id,
+        "used_qwen": used_qwen,
+    }
+    repo.set_runtime_setting("companion_briefing_json", json.dumps(payload))
+    return payload
 
 
 def get_effective_settings(settings: Settings, repo: EmailAgentRepository) -> dict[str, Any]:
@@ -345,6 +410,15 @@ class SyncOrchestrator:
                         cb()
                     except Exception:
                         logger.exception("Post-sync completion hook failed")
+
+                try:
+                    await build_and_cache_companion_briefing(
+                        repo=self.repo,
+                        ollama_client=ollama_client,
+                        latest_sync_run_id=sync_run_id,
+                    )
+                except Exception:
+                    logger.debug("Non-fatal error updating companion briefing cache", exc_info=True)
 
                 if triaged_records and (
                     not eff["toast_only_on_critical"] or len(critical_items) > 0

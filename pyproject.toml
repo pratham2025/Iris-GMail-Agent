@@ -22,6 +22,9 @@ dependencies = [
     "beautifulsoup4>=4.12.3",
     "pystray>=0.19.5",
     "pillow>=10.0.0",
+    "kokoro-onnx>=0.4.0",
+    "soundfile>=0.12.1",
+    "edge-tts>=6.1.0",
 ]
 
 [project.optional-dependencies]

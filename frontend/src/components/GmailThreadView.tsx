@@ -88,7 +88,7 @@ export function GmailThreadView({
   const hasHtml = Boolean(email.body_html && email.body_html.trim());
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-white">
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-transparent">
       {/* Gmail Thread Action Toolbar */}
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-200/80 px-4 py-2">
         <div className="flex items-center gap-1.5">

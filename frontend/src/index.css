@@ -38,9 +38,362 @@
     135deg,
     rgba(219, 234, 254, 0.72),
     rgba(237, 233, 254, 0.68) 55%,
-    rgba(255, 255, 255, 0.96)
+    rgba(255, 255, 255, 0.92)
   );
   box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+
+/* Infinite low-opacity ambient gradient animations behind the whole app */
+@keyframes irisGradientShift {
+  0% {
+    background-position: 0% 25%;
+  }
+  50% {
+    background-position: 100% 75%;
+  }
+  100% {
+    background-position: 0% 25%;
+  }
+}
+
+@keyframes irisOrbDriftOne {
+  0% {
+    transform: translate3d(-6%, -4%, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(10%, 6%, 0) scale(1.12);
+  }
+  100% {
+    transform: translate3d(-6%, -4%, 0) scale(1);
+  }
+}
+
+@keyframes irisOrbDriftTwo {
+  0% {
+    transform: translate3d(6%, 5%, 0) scale(1.06);
+  }
+  50% {
+    transform: translate3d(-9%, -6%, 0) scale(0.95);
+  }
+  100% {
+    transform: translate3d(6%, 5%, 0) scale(1.06);
+  }
+}
+
+@keyframes irisOrbDriftThree {
+  0% {
+    transform: translate3d(0%, 8%, 0) scale(0.96);
+  }
+  50% {
+    transform: translate3d(7%, -8%, 0) scale(1.1);
+  }
+  100% {
+    transform: translate3d(0%, 8%, 0) scale(0.96);
+  }
+}
+
+/* App launch & UI transition animations */
+@keyframes irisIntroBackdrop {
+  0% {
+    opacity: 1;
+  }
+  65% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes irisIntroMark {
+  0% {
+    opacity: 0;
+    transform: scale(0.84) translateY(8px);
+  }
+  30% {
+    opacity: 1;
+    transform: scale(1.03) translateY(0);
+  }
+  70% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.08) translateY(-4px);
+  }
+}
+
+@keyframes irisPulseHalo {
+  0% {
+    opacity: 0.18;
+    transform: scale(0.85);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(1.22);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.42);
+  }
+}
+
+@keyframes irisHeaderIn {
+  from {
+    opacity: 0;
+    transform: translateY(-10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes irisSidebarIn {
+  from {
+    opacity: 0;
+    transform: translateX(-14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes irisSurfaceIn {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes irisViewSwap {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.iris-ambient-wash {
+  background: linear-gradient(
+    125deg,
+    rgba(56, 189, 248, 0.14),
+    rgba(99, 102, 241, 0.11),
+    rgba(192, 132, 252, 0.13),
+    rgba(11, 87, 208, 0.1)
+  );
+  background-size: 240% 240%;
+  animation: irisGradientShift 22s ease-in-out infinite;
+}
+
+.iris-orb-1 {
+  animation: irisOrbDriftOne 20s ease-in-out infinite;
+}
+.iris-orb-2 {
+  animation: irisOrbDriftTwo 26s ease-in-out infinite;
+}
+.iris-orb-3 {
+  animation: irisOrbDriftThree 23s ease-in-out infinite;
+}
+
+.iris-intro-overlay {
+  animation: irisIntroBackdrop 0.9s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+.iris-intro-mark {
+  animation: irisIntroMark 0.9s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+.iris-intro-halo {
+  animation: irisPulseHalo 0.9s ease-out forwards;
+}
+
+.iris-enter-header {
+  animation: irisHeaderIn 0.55s cubic-bezier(0.22, 1, 0.36, 1) 0.12s both;
+}
+.iris-enter-sidebar {
+  animation: irisSidebarIn 0.6s cubic-bezier(0.22, 1, 0.36, 1) 0.2s both;
+}
+.iris-enter-surface {
+  animation: irisSurfaceIn 0.65s cubic-bezier(0.22, 1, 0.36, 1) 0.26s both;
+}
+.iris-view-enter {
+  animation: irisViewSwap 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Flying AI Robot animations */
+@keyframes irisBotFlyIn {
+  0% {
+    opacity: 0;
+    transform: translate3d(-140px, 110px, 0) scale(0.52) rotate(-18deg);
+  }
+  55% {
+    opacity: 1;
+    transform: translate3d(14px, -16px, 0) scale(1.06) rotate(6deg);
+  }
+  80% {
+    transform: translate3d(-4px, 4px, 0) scale(0.98) rotate(-2deg);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1) rotate(0deg);
+  }
+}
+
+@keyframes irisBotHover {
+  0%,
+  100% {
+    transform: translate3d(0, -6px, 0) rotate(-1.6deg);
+  }
+  50% {
+    transform: translate3d(0, 7px, 0) rotate(2deg);
+  }
+}
+
+@keyframes irisBotWave {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  20% {
+    transform: rotate(-28deg);
+  }
+  40% {
+    transform: rotate(16deg);
+  }
+  60% {
+    transform: rotate(-24deg);
+  }
+  80% {
+    transform: rotate(10deg);
+  }
+}
+
+@keyframes irisBotBlink {
+  0%,
+  90%,
+  100% {
+    transform: scaleY(1);
+  }
+  95% {
+    transform: scaleY(0.12);
+  }
+}
+
+@keyframes irisThrusterPulse {
+  0%,
+  100% {
+    opacity: 0.72;
+    transform: scaleY(0.92) scaleX(0.96);
+  }
+  50% {
+    opacity: 1;
+    transform: scaleY(1.18) scaleX(1.06);
+  }
+}
+
+@keyframes irisBubblePop {
+  0% {
+    opacity: 0;
+    transform: translate3d(-12px, 14px, 0) scale(0.94);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes irisSoundBar {
+  0%,
+  100% {
+    transform: scaleY(0.35);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+.iris-bot-fly-in {
+  animation: irisBotFlyIn 0.85s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.iris-bot-hover {
+  animation: irisBotHover 3.2s ease-in-out infinite;
+}
+.iris-bot-wave {
+  transform-box: fill-box;
+  transform-origin: 85% 75%;
+  animation: irisBotWave 1.6s ease-in-out infinite;
+}
+.iris-bot-eye {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: irisBotBlink 3.6s ease-in-out infinite;
+}
+.iris-bot-thruster {
+  transform-box: fill-box;
+  transform-origin: top center;
+  animation: irisThrusterPulse 0.6s ease-in-out infinite;
+}
+.iris-bubble-pop {
+  animation: irisBubblePop 0.45s cubic-bezier(0.22, 1, 0.36, 1) 0.3s both;
+}
+.iris-sound-bar-1 {
+  animation: irisSoundBar 0.7s ease-in-out infinite;
+}
+.iris-sound-bar-2 {
+  animation: irisSoundBar 0.55s ease-in-out 0.15s infinite;
+}
+.iris-sound-bar-3 {
+  animation: irisSoundBar 0.65s ease-in-out 0.3s infinite;
+}
+
+@keyframes irisMouthSpeak {
+  0%,
+  100% {
+    transform: scaleY(0.45) scaleX(0.92);
+  }
+  50% {
+    transform: scaleY(1.35) scaleX(1.06);
+  }
+}
+
+.iris-bot-mouth-speak {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: irisMouthSpeak 0.28s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .iris-ambient-wash,
+  .iris-orb-1,
+  .iris-orb-2,
+  .iris-orb-3,
+  .iris-intro-overlay,
+  .iris-intro-mark,
+  .iris-intro-halo,
+  .iris-enter-header,
+  .iris-enter-sidebar,
+  .iris-enter-surface,
+  .iris-view-enter,
+  .iris-bot-fly-in,
+  .iris-bot-hover,
+  .iris-bot-wave,
+  .iris-bot-eye,
+  .iris-bot-thruster,
+  .iris-bubble-pop,
+  .iris-sound-bar-1,
+  .iris-sound-bar-2,
+  .iris-sound-bar-3,
+  .iris-bot-mouth-speak {
+    animation: none !important;
+  }
 }
 
 ::-webkit-scrollbar {

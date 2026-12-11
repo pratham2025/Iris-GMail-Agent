@@ -17,6 +17,7 @@ import { api } from "./api/client";
 import { GmailBriefingBanner } from "./components/GmailBriefingBanner";
 import { GmailThreadList, type InboxSubTab } from "./components/GmailThreadList";
 import { GmailThreadView } from "./components/GmailThreadView";
+import { IrisBotCompanion } from "./components/IrisBotCompanion";
 import { IrisLogo } from "./components/IrisLogo";
 import { SettingsRules } from "./components/SettingsRules";
 import type { HealthResponse, ImportanceTier, SyncDigest, TriagedEmail } from "./types";
@@ -52,8 +53,23 @@ export default function App() {
   const [syncing, setSyncing] = useState(false);
   const [banner, setBanner] = useState<string | null>(null);
   const [countdown, setCountdown] = useState("06:00:00");
+  const [showIntro, setShowIntro] = useState(true);
+  const [botReady, setBotReady] = useState(false);
+  const [botOpen, setBotOpen] = useState(false);
 
   const searchInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    const botTimer = setTimeout(() => {
+      setBotReady(true);
+      setBotOpen(true);
+    }, 650);
+    const introTimer = setTimeout(() => setShowIntro(false), 950);
+    return () => {
+      clearTimeout(botTimer);
+      clearTimeout(introTimer);
+    };
+  }, []);
 
   const loadMeta = useCallback(async () => {
     const [h, d] = await Promise.all([api.getHealth(), api.getDigests(20)]);
@@ -253,9 +269,33 @@ export default function App() {
   ];
 
   return (
-    <div className="flex h-screen flex-col overflow-hidden bg-[#F6F8FC] text-[#1F1F1F]">
+    <div className="relative flex h-screen flex-col overflow-hidden bg-[#F6F8FC] text-[#1F1F1F]">
+      {/* Infinite Low-Opacity Ambient Gradient Backdrop */}
+      <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-0 overflow-hidden">
+        <div className="iris-ambient-wash absolute inset-0" />
+        <div className="iris-orb-1 absolute -left-24 -top-24 h-[28rem] w-[28rem] rounded-full bg-cyan-400/20 blur-3xl" />
+        <div className="iris-orb-2 absolute -bottom-28 right-10 h-[32rem] w-[32rem] rounded-full bg-violet-400/20 blur-3xl" />
+        <div className="iris-orb-3 absolute left-1/3 top-1/3 h-[24rem] w-[24rem] rounded-full bg-blue-500/15 blur-3xl" />
+      </div>
+
+      {/* App Launch Reveal Animation (non-blocking) */}
+      {showIntro && (
+        <div
+          aria-hidden="true"
+          className="iris-intro-overlay pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-[#F6F8FC]/85 backdrop-blur-xl"
+        >
+          <div className="iris-intro-mark relative flex flex-col items-center gap-3">
+            <div className="iris-intro-halo absolute -inset-5 rounded-full bg-gradient-to-tr from-cyan-400/40 via-indigo-400/35 to-purple-500/40 blur-xl" />
+            <IrisLogo className="relative h-16 w-16 shadow-lg" />
+            <span className="font-display relative text-xl font-semibold tracking-tight text-slate-900">
+              Iris
+            </span>
+          </div>
+        </div>
+      )}
+
       {/* Gmail-Style Top Header */}
-      <header className="flex h-16 shrink-0 items-center justify-between gap-3 px-3 sm:px-4">
+      <header className="iris-enter-header relative z-10 flex h-16 shrink-0 items-center justify-between gap-3 px-3 sm:px-4">
         {/* Left: Menu + Iris Brand */}
         <div className="flex items-center gap-2 sm:w-56">
           <button
@@ -281,7 +321,7 @@ export default function App() {
 
         {/* Center: Iconic Wide Gmail Pill Search Bar */}
         <div className="flex flex-1 justify-center">
-          <div className="relative flex w-full max-w-2xl items-center rounded-full bg-[#EAF1FB] px-4 py-2.5 transition focus-within:bg-white focus-within:shadow-md focus-within:ring-1 focus-within:ring-slate-200">
+          <div className="relative flex w-full max-w-2xl items-center rounded-full bg-white/75 px-4 py-2.5 shadow-sm ring-1 ring-slate-200/70 backdrop-blur-md transition focus-within:bg-white focus-within:shadow-md focus-within:ring-slate-300">
             <Search className="mr-3 h-4 w-4 shrink-0 text-slate-600" />
             <input
               ref={searchInputRef}
@@ -347,11 +387,11 @@ export default function App() {
         </div>
       </header>
 
-      {/* Main Gmail Body: Left Rail + Rounded White Inbox Pane */}
-      <div className="flex min-h-0 flex-1 gap-2 px-2 pb-3 sm:px-3">
+      {/* Main Gmail Body: Left Rail + Rounded Frosted Inbox Pane */}
+      <div className="relative z-10 flex min-h-0 flex-1 gap-2 px-2 pb-3 sm:px-3">
         {/* Gmail Left Rail */}
         {sidebarOpen && (
-          <aside className="flex w-56 shrink-0 flex-col justify-between overflow-y-auto py-1 pr-1">
+          <aside className="iris-enter-sidebar flex w-56 shrink-0 flex-col justify-between overflow-y-auto py-1 pr-1">
             <div className="space-y-4">
               {/* Signature Gmail Compose-Style Sync CTA */}
               <div className="px-2">
@@ -432,7 +472,7 @@ export default function App() {
         )}
 
         {/* Gmail Rounded Main Content Surface */}
-        <main className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm">
+        <main className="iris-enter-surface flex min-w-0 flex-1 flex-col overflow-hidden rounded-2xl border border-white/80 bg-white/85 shadow-sm backdrop-blur-md">
           {isBackgroundRunning && health?.sync_progress && (
             <div className="flex items-center justify-between gap-4 border-b border-blue-200 bg-[#EEF4FF] px-4 py-2 text-xs text-slate-800">
               <div className="flex items-center gap-2 font-medium">
@@ -478,23 +518,25 @@ export default function App() {
           )}
 
           {folder === "settings" ? (
-            <div className="min-h-0 flex-1 overflow-y-auto bg-[#F8FAFC] p-5">
+            <div key="settings-view" className="iris-view-enter min-h-0 flex-1 overflow-y-auto bg-[#F8FAFC]/65 p-5">
               <SettingsRules health={health} onRefresh={refreshAll} />
             </div>
           ) : selectedEmail ? (
-            <GmailThreadView
-              email={selectedEmail}
-              hasPrev={selectedIndex > 0}
-              hasNext={selectedIndex < visibleEmails.length - 1}
-              positionLabel={`${selectedIndex + 1} of ${visibleEmails.length}`}
-              onBack={() => setSelectedEmailId(null)}
-              onPrev={() => setSelectedEmailId(visibleEmails[selectedIndex - 1].id)}
-              onNext={() => setSelectedEmailId(visibleEmails[selectedIndex + 1].id)}
-              onToggleSave={handleToggleSave}
-              onFeedback={handleFeedback}
-            />
+            <div key={`thread-${selectedEmail.id}`} className="iris-view-enter flex min-h-0 flex-1 flex-col">
+              <GmailThreadView
+                email={selectedEmail}
+                hasPrev={selectedIndex > 0}
+                hasNext={selectedIndex < visibleEmails.length - 1}
+                positionLabel={`${selectedIndex + 1} of ${visibleEmails.length}`}
+                onBack={() => setSelectedEmailId(null)}
+                onPrev={() => setSelectedEmailId(visibleEmails[selectedIndex - 1].id)}
+                onNext={() => setSelectedEmailId(visibleEmails[selectedIndex + 1].id)}
+                onToggleSave={handleToggleSave}
+                onFeedback={handleFeedback}
+              />
+            </div>
           ) : (
-            <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+            <div key={`folder-${folder}-${selectedCategory || "all"}`} className="iris-view-enter flex min-h-0 flex-1 flex-col overflow-y-auto">
               {folder === "inbox" && !selectedCategory && !searchQuery.trim() && (
                 <GmailBriefingBanner digests={digests} onOpenLogin={handleOpenLogin} />
               )}
@@ -534,6 +576,32 @@ export default function App() {
           )}
         </main>
       </div>
+
+      {botReady && (
+        <IrisBotCompanion
+          open={botOpen}
+          isReading={Boolean(selectedEmail) || folder === "settings"}
+          selectedEmail={selectedEmail}
+          emails={allEmails}
+          loading={loadingEmails}
+          counts={inboxCounts}
+          onClose={() => setBotOpen(false)}
+          onReplay={() => setBotOpen(true)}
+          onOpenEmail={(email) => {
+            setSelectedCategory(null);
+            setFolder("inbox");
+            if (email.importance_tier === "AI_SIGNAL") {
+              setInboxSubTab("ai_signal");
+            } else if (email.importance_tier === "NOT_IMPORTANT") {
+              setInboxSubTab("filtered");
+            } else {
+              setInboxSubTab("primary");
+            }
+            setSelectedEmailId(email.id);
+            setBotOpen(false);
+          }}
+        />
+      )}
     </div>
   );
 }

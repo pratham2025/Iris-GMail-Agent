@@ -128,3 +128,25 @@ export interface HealthResponse {
   };
   latest_sync: SyncDigest | null;
 }
+
+export interface CompanionVoiceOption {
+  id: string;
+  label: string;
+}
+
+export interface CompanionBriefingResponse {
+  spoken_greeting: string;
+  spoken_summary: string;
+  time_of_day: string;
+  user_name: string;
+  sync_run_id: number | null;
+  used_qwen: boolean;
+  kokoro_ready: boolean;
+  voices: CompanionVoiceOption[];
+}
+
+export interface CompanionAskResponse {
+  answer: string;
+  emails: TriagedEmail[];
+  used_qwen: boolean;
+}

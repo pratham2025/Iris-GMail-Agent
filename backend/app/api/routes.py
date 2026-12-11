@@ -3,16 +3,27 @@
 from __future__ import annotations
 
 import asyncio
+import json
+import re
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 
 from app.ingestor.gmail_playwright import PlaywrightGmailIngestor
 from app.notifications.toast import ToastNotifier
 from app.pipeline.ollama_client import OllamaPipelineClient
-from app.pipeline.sync_orchestrator import get_effective_settings
+from app.pipeline.sync_orchestrator import (
+    build_and_cache_companion_briefing,
+    current_time_bucket,
+    get_effective_settings,
+)
+from app.tts.kokoro_service import (
+    KOKORO_FEMALE_VOICES,
+    is_kokoro_ready,
+    synthesize_kokoro_wav,
+)
 
 router = APIRouter(prefix="/api", tags=["email-agent"])
 
@@ -265,3 +276,182 @@ async def update_settings(body: UpdateSettingsRequest, request: Request) -> dict
     if body.sync_interval_hours is not None and request.app.state.scheduler:
         request.app.state.scheduler.reschedule(body.sync_interval_hours)
     return await get_health(request)
+
+
+class TtsRequest(BaseModel):
+    text: str = Field(..., min_length=1, max_length=1200)
+    voice: str = Field(default="af_heart", max_length=80)
+    rate: str = Field(default="+4%", max_length=16)
+
+
+class CompanionAskRequest(BaseModel):
+    question: str = Field(..., min_length=1, max_length=400)
+    name: str = Field(default="Bosco", min_length=1, max_length=40)
+
+
+EDGE_FALLBACK_MAP = {
+    "af_heart": "en-US-AvaMultilingualNeural",
+    "af_bella": "en-US-JennyNeural",
+    "af_sky": "en-IN-NeerjaExpressiveNeural",
+    "bf_emma": "en-GB-SoniaNeural",
+}
+
+ALLOWED_TTS_VOICES = {
+    "en-US-AvaMultilingualNeural",
+    "en-US-JennyNeural",
+    "en-US-EmmaMultilingualNeural",
+    "en-IN-NeerjaExpressiveNeural",
+    "en-GB-SoniaNeural",
+}
+
+
+def _build_ollama_for_request(request: Request) -> OllamaPipelineClient:
+    settings = request.app.state.settings
+    eff = get_effective_settings(settings, request.app.state.repo)
+    return OllamaPipelineClient(
+        base_url=settings.ollama_base_url,
+        model=eff["ollama_model"],
+        num_ctx=eff["ollama_num_ctx"],
+        temperature=eff["ollama_temperature"],
+    )
+
+
+@router.get("/companion/briefing")
+async def get_companion_briefing(
+    request: Request,
+    name: str = "Bosco",
+    refresh: bool = False,
+) -> dict:
+    """Return Qwen-generated spoken greeting & 2-mail briefing (cached per sync run)."""
+    repo = request.app.state.repo
+    settings = request.app.state.settings
+    clean_name = name.strip() or "Bosco"
+    latest_sync = repo.get_latest_completed_sync()
+    latest_sync_id = latest_sync["id"] if latest_sync else None
+    bucket = current_time_bucket()
+
+    cached_raw = repo.get_runtime_settings().get("companion_briefing_json")
+    if cached_raw and not refresh:
+        try:
+            cached = json.loads(cached_raw)
+            if (
+                cached.get("user_name") == clean_name
+                and cached.get("time_of_day") == bucket
+                and cached.get("sync_run_id") == latest_sync_id
+            ):
+                return {
+                    **cached,
+                    "kokoro_ready": is_kokoro_ready(settings.tts_dir),
+                    "voices": [
+                        {"id": vid, "label": meta["label"]}
+                        for vid, meta in KOKORO_FEMALE_VOICES.items()
+                    ],
+                }
+        except Exception:
+            pass
+
+    ollama_client = _build_ollama_for_request(request)
+    payload = await build_and_cache_companion_briefing(
+        repo=repo,
+        ollama_client=ollama_client,
+        user_name=clean_name,
+        latest_sync_run_id=latest_sync_id,
+    )
+    return {
+        **payload,
+        "kokoro_ready": is_kokoro_ready(settings.tts_dir),
+        "voices": [
+            {"id": vid, "label": meta["label"]} for vid, meta in KOKORO_FEMALE_VOICES.items()
+        ],
+    }
+
+
+@router.post("/companion/ask")
+async def ask_companion(body: CompanionAskRequest, request: Request) -> dict:
+    """Answer an inbox question via FTS5 retrieval + Qwen3.5:4b brain."""
+    repo = request.app.state.repo
+    clean_name = body.name.strip() or "Bosco"
+    matches = repo.list_emails(search=body.question, limit=8)
+    if len(matches) < 2:
+        recent = repo.list_emails(limit=12)
+        meaningful = [e for e in recent if e.get("importance_tier") != "NOT_IMPORTANT"]
+        seen = {m["id"] for m in matches}
+        for item in meaningful or recent:
+            if item["id"] not in seen:
+                matches.append(item)
+                seen.add(item["id"])
+            if len(matches) >= 8:
+                break
+
+    ollama_client = _build_ollama_for_request(request)
+    used_qwen = False
+    try:
+        res = await ollama_client.answer_companion_question(
+            user_name=clean_name,
+            question=body.question.strip(),
+            matching_emails=matches,
+        )
+        answer = res.answer
+        ref_ids = set(res.referenced_email_ids)
+        used_qwen = True
+    except Exception:
+        top = matches[:2]
+        if not top:
+            answer = f"I couldn't find any emails matching that right now, {clean_name}."
+            ref_ids = set()
+        else:
+            bits = [
+                f"{e.get('sender_name') or e.get('sender_email')} about {e.get('subject')}: "
+                f"{e.get('tldr') or e.get('snippet') or ''}"
+                for e in top
+            ]
+            answer = f"Here's what I found, {clean_name}. " + " Also, ".join(bits)
+            ref_ids = {e["id"] for e in top}
+
+    referenced = [e for e in matches if e["id"] in ref_ids] if ref_ids else matches[:2]
+    return {"answer": answer, "emails": referenced, "used_qwen": used_qwen}
+
+
+@router.post("/tts")
+async def synthesize_tts(body: TtsRequest, request: Request) -> Response:
+    """Synthesize friendly female voice locally via Kokoro-ONNX (with edge-tts fallback)."""
+    settings = request.app.state.settings
+
+    if is_kokoro_ready(settings.tts_dir):
+        kokoro_voice = body.voice if body.voice in KOKORO_FEMALE_VOICES else "af_heart"
+        try:
+            wav_bytes = await asyncio.to_thread(
+                synthesize_kokoro_wav,
+                tts_dir=settings.tts_dir,
+                text=body.text,
+                voice=kokoro_voice,
+            )
+            return Response(content=wav_bytes, media_type="audio/wav")
+        except Exception as exc:
+            raise HTTPException(status_code=503, detail=f"Kokoro TTS error: {exc}") from exc
+
+    try:
+        import edge_tts  # type: ignore[import-untyped]
+    except ImportError as exc:
+        raise HTTPException(status_code=503, detail="Local TTS assets not installed") from exc
+
+    mapped = EDGE_FALLBACK_MAP.get(body.voice, body.voice)
+    voice = mapped if mapped in ALLOWED_TTS_VOICES else "en-US-AvaMultilingualNeural"
+    rate = body.rate if re.match(r"^[+-]\d{1,2}%$", body.rate) else "+4%"
+
+    async def _generate() -> bytes:
+        communicate = edge_tts.Communicate(text=body.text, voice=voice, rate=rate)
+        chunks: list[bytes] = []
+        async for chunk in communicate.stream():
+            if chunk.get("type") == "audio" and chunk.get("data"):
+                chunks.append(chunk["data"])
+        return b"".join(chunks)
+
+    try:
+        audio_bytes = await asyncio.wait_for(_generate(), timeout=12.0)
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail=f"Neural TTS unavailable: {exc}") from exc
+
+    if not audio_bytes:
+        raise HTTPException(status_code=503, detail="Empty audio stream")
+    return Response(content=audio_bytes, media_type="audio/mpeg")
